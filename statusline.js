@@ -19,7 +19,7 @@ const { pathToFileURL } = require('url');
 // and that installed copy is exactly where a version marker matters most — npm never
 // refreshes it on its own, so a stale copy would otherwise be invisible. `npm run
 // check` verifies this stays in sync with package.json.
-const VERSION = '3.8.1';
+const VERSION = '3.9.0';
 
 const ANSI = {
   reset: '\x1b[0m',
@@ -212,6 +212,179 @@ function buildBranchUrl(repo, branch) {
   if (/gitlab/i.test(host)) return `https://${host}/${owner}/${name}/-/tree/${branchPath}`;
   if (/bitbucket/i.test(host)) return `https://${host}/${owner}/${name}/src/${branchPath}`;
   return null;
+}
+
+// --- MCP server count (config level) -------------------------------------
+// The stdin payload carries no MCP data (verified by capture on 2.1.346: 16
+// top-level keys, none for MCP), so the count comes from the files Claude
+// Code itself reads. "Enabled" follows the keys the 2.1.346 binary reads:
+// `disabledMcpServers` (a user/local server switched off for one project),
+// `enabledMcpjsonServers` / `disabledMcpjsonServers` /
+// `enableAllProjectMcpServers` (project-scope approval). Config state only —
+// whether a server actually connected is not knowable here.
+function readJsonFile(file) {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+// A server map is an object keyed by server name; anything else is empty.
+function serverNames(map) {
+  return map && typeof map === 'object' && !Array.isArray(map) ? Object.keys(map) : [];
+}
+
+// The MCP servers one installed plugin ships. They are declared in
+// plugin.json "mcpServers" (an inline object, or a path to a file) or in a
+// .mcp.json at the plugin root, whose shape changed between plugin versions
+// ({"mcpServers": {name: …}} vs {name: …}). An unreadable or unknown layout
+// adds nothing: undercounting beats inventing servers.
+function pluginMcpNames(installPath) {
+  if (typeof installPath !== 'string' || !installPath) return [];
+  const manifest = readJsonFile(path.join(installPath, '.claude-plugin', 'plugin.json'));
+  if (manifest && typeof manifest.mcpServers === 'string') {
+    const external = readJsonFile(path.resolve(installPath, manifest.mcpServers));
+    return serverNames(external && external.mcpServers);
+  }
+  if (manifest && manifest.mcpServers && typeof manifest.mcpServers === 'object') {
+    return serverNames(manifest.mcpServers);
+  }
+  const root = readJsonFile(path.join(installPath, '.mcp.json'));
+  if (!root || typeof root !== 'object' || Array.isArray(root)) return [];
+  if (root.mcpServers && typeof root.mcpServers === 'object') return serverNames(root.mcpServers);
+  return Object.keys(root).filter(k => root[k] && typeof root[k] === 'object' && !Array.isArray(root[k]));
+}
+
+// { installed, enabled } for the MCP servers of this project, or null when
+// the state file (~/.claude.json) exists but cannot be read: "no trustworthy
+// count" must never render as "mcp:0".
+function mcpStatus(currentDir, projectDir) {
+  const custom = process.env.CLAUDE_CONFIG_DIR;
+  const configDir = custom || path.join(os.homedir(), '.claude');
+  // Claude Code's state file sits BESIDE the config directory (~/.claude.json,
+  // not ~/.claude/.claude.json); under CLAUDE_CONFIG_DIR it lives inside that
+  // directory. The first candidate that exists wins.
+  const stateFiles = custom
+    ? [path.join(custom, '.claude.json'), path.join(os.homedir(), '.claude.json')]
+    : [path.join(os.homedir(), '.claude.json'), path.join(configDir, '.claude.json')];
+  let state = {};
+  const stateFile = stateFiles.find(f => fs.existsSync(f));
+  if (stateFile) {
+    try {
+      state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+    } catch {
+      return null; // mid-write or corrupt
+    }
+  }
+  if (!state || typeof state !== 'object' || Array.isArray(state)) state = {};
+  // Settings come in layers, the tighter ones last: the user's file, then the
+  // project's own files (added below, once the project entry is known).
+  const asObject = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+  const layers = [asObject(readJsonFile(path.join(configDir, 'settings.json')))];
+  const projects = state.projects && typeof state.projects === 'object' ? state.projects : {};
+  // Project entries are keyed by the session's own path spelling (forward
+  // slashes, case as launched): match exactly, then case-insensitively.
+  const slashes = p => String(p).replace(/\\/g, '/').replace(/\/+$/, '');
+  const want = slashes(currentDir);
+  const wantFold = want.toLowerCase();
+  let proj = null;
+  for (const [key, entry] of Object.entries(projects)) {
+    if (!entry || typeof entry !== 'object') continue;
+    const k = slashes(key);
+    if (k === want || k.toLowerCase() === wantFold) {
+      proj = entry;
+      break;
+    }
+  }
+  // The directories whose project files apply: the session's own and Claude
+  // Code's notion of the project directory, each named once.
+  const dirs = [];
+  const seenDir = new Set();
+  for (const dir of [currentDir, projectDir]) {
+    if (typeof dir !== 'string' || !dir) continue;
+    const id = slashes(dir).toLowerCase();
+    if (seenDir.has(id)) continue; // the same directory named twice
+    seenDir.add(id);
+    dirs.push(dir);
+  }
+  // A project's committed and untracked settings files are two more layers.
+  // Claude Code applies them only in a workspace whose trust dialog was
+  // accepted, so an untrusted project's files are not read at all.
+  if (proj && proj.hasTrustDialogAccepted === true) {
+    for (const dir of dirs) {
+      layers.push(asObject(readJsonFile(path.join(dir, '.claude', 'settings.json'))));
+      layers.push(asObject(readJsonFile(path.join(dir, '.claude', 'settings.local.json'))));
+    }
+  }
+  const list = v => (Array.isArray(v) ? v : []);
+  // Approved or rejected when any settings layer, or the project entry, says so.
+  const union = key => new Set(layers.flatMap(layer => list(layer[key])));
+  const off = new Set(list(proj && proj.disabledMcpServers));
+  const rejected = new Set([...union('disabledMcpjsonServers'), ...list(proj && proj.disabledMcpjsonServers)]);
+  const approved = new Set([...union('enabledMcpjsonServers'), ...list(proj && proj.enabledMcpjsonServers)]);
+  const allProjects = layers.some(layer => layer.enableAllProjectMcpServers === true);
+  const byName = name => !off.has(name);
+  const byApproval = name =>
+    !off.has(name) && !rejected.has(name) && (allProjects || approved.has(name));
+
+  // Server name → on. Claude Code resolves a name to its tightest scope, so
+  // later sets win: user, then project (.mcp.json), then project-local.
+  const scoped = new Map();
+  const put = (names, isOn) => names.forEach(name => scoped.set(name, isOn(name)));
+  put(serverNames(state.mcpServers), byName);
+  for (const dir of dirs) {
+    const cfg = readJsonFile(path.join(dir, '.mcp.json'));
+    put(serverNames(cfg && cfg.mcpServers), byApproval);
+  }
+  put(serverNames(proj && proj.mcpServers), byName);
+  let installed = 0;
+  let enabled = 0;
+  for (const on of scoped.values()) {
+    installed++;
+    if (on) enabled++;
+  }
+
+  // Plugins: the servers each installed plugin ships. A plugin is on unless a
+  // settings layer or the state file's project entry switches it off (the
+  // tightest wins); an unlisted plugin counts as on, a switched-off plugin's
+  // servers as installed but not enabled. Best effort by design — the cache
+  // layout is Claude Code's.
+  const index = readJsonFile(path.join(configDir, 'plugins', 'installed_plugins.json'));
+  const plugins = index && index.plugins && typeof index.plugins === 'object' ? index.plugins : {};
+  const pluginSwitches = layers.map(layer => layer.enabledPlugins);
+  pluginSwitches.push(proj && proj.enabledPlugins); // the project entry is the tightest
+  for (const [key, entry] of Object.entries(plugins)) {
+    // Current files map "<name>@<marketplace>" to an array of records, older
+    // ones <name> to { <marketplace>: record }. One record per plugin: a
+    // second one is the same servers under another scope.
+    const records = Array.isArray(entry)
+      ? entry
+      : entry && typeof entry === 'object'
+        ? Object.values(entry)
+        : [];
+    for (const rec of records) {
+      const names = pluginMcpNames(rec && rec.installPath);
+      if (!names.length) continue;
+      let on = true;
+      for (const map of pluginSwitches) {
+        if (map && typeof map === 'object' && key in map) on = map[key] !== false;
+      }
+      // A server switched off in /mcp is recorded in disabledMcpServers under
+      // its bare name, as plugin:<plugin>:<marketplace> (which switches off the
+      // whole plugin), or as plugin:<plugin>:<server>.
+      const at = key.lastIndexOf('@');
+      const name = at > 0 ? key.slice(0, at) : key;
+      const market = at > 0 ? key.slice(at + 1) : '';
+      const pluginOff = off.has(`plugin:${name}:${market}`);
+      for (const n of names) {
+        installed++;
+        if (on && !pluginOff && !off.has(n) && !off.has(`plugin:${name}:${n}`)) enabled++;
+      }
+      break;
+    }
+  }
+  return { installed, enabled };
 }
 
 // When --yes is passed alongside --install (used by npm postinstall),
@@ -1066,7 +1239,8 @@ process.stdin.on('end', () => {
 
   // Second line: live activity + cost + mode flags. Grouped left-to-right as
   // speed → last response → cache → session totals → lines changed → cost →
-  // duration → rate limits → mode flags (fast/thinking/effort/vim).
+  // duration → rate limits → mode flags (fast/thinking/effort/vim) → MCP server
+  // count → versions.
   const secondLineParts = [];
   if (tps !== null) {
     // While the main conversation is idle (e.g. blocked waiting on subagents),
@@ -1174,6 +1348,25 @@ process.stdin.on('end', () => {
   if (data.output_style && data.output_style.name && !/^default$/i.test(data.output_style.name)) {
     secondLineParts.push(color(`style:${data.output_style.name}`, ANSI.dim));
   }
+  // MCP servers (v3.9.0): a config-level count — enabled over installed —
+  // from the files Claude Code reads (the payload carries none). `mcp:0`
+  // answers "is MCP installed at all"; nothing renders when the count is not
+  // trustworthy. Never allowed to break the line.
+  let mcp = null;
+  try {
+    mcp = mcpStatus(currentDir, data.workspace && data.workspace.project_dir);
+  } catch {
+    /* must never break rendering */
+  }
+  if (mcp) {
+    const mcpText = mcp.installed ? `mcp:${mcp.enabled}/${mcp.installed}` : 'mcp:0';
+    const mcpColor = !mcp.installed
+      ? ANSI.dim
+      : mcp.enabled === mcp.installed
+        ? ANSI.green
+        : ANSI.yellow;
+    secondLineParts.push(color(mcpText, mcpColor));
+  }
   if (data.version) secondLineParts.push(color(`v${data.version}`, ANSI.dim));
   // Our own version, always last: the trailing `v2.x` above is Claude Code's, not
   // ours — this makes a stale ~/.claude/statusline.js copy visible at a glance.
@@ -1189,7 +1382,7 @@ process.stdin.on('end', () => {
   // a list (model/dir on line 1, TPS/cost on line 2) are never dropped.
   const LINE1_DROP = [/^🌳wt:/, /^🤖/, /^"/, /^(PR|MR)#/, /^🌿/];
   const LINE2_DROP = [
-    /^ccsl/, /^v\d/, /^style:/, /^VIM:/, /^eff:/, /^⚠/, /^🧠/, /^⚡/,
+    /^ccsl/, /^v\d/, /^style:/, /^mcp:/, /^VIM:/, /^eff:/, /^⚠/, /^🧠/, /^⚡/,
     /^dur:/, /^7d:/, /^sp:/, /^5h:/, /^\+/, /^Σ/, /^cache:/, /^out:/, /^pc:/,
   ];
   const lines = [fitLine(firstLineParts, termColumns, LINE1_DROP)];

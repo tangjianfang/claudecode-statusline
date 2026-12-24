@@ -68,10 +68,14 @@ let history = [];
 let pricing = null;
 let costAll = 0; // dollars, persisted via $.store
 
-// Context-budget alerting: ctxWindow is the model's window (config
-// "contextWindow", default 200k); a request's in+cacheR approximates the
-// context it sat in. Each threshold toasts once per fill cycle.
+// Context-budget alerting. The window is the LIVE one whenever the engine
+// reports it: sessionCtx is `$.session.usage().context` — the status line's
+// own figures (tokens, window, percent; 2.1.346+). ctxWindow (config
+// "contextWindow", default 200k) is only the fallback for engines without
+// that call, measured against a request's in+cacheR. Each threshold toasts
+// once per fill cycle.
 let ctxWindow = 200000;
+let sessionCtx = null;
 let warnedCtx = 0;
 
 // Band visibility: hideBelow = the width (columns) under which the mod goes
@@ -194,24 +198,34 @@ function defaultButtons() {
 }
 
 // The band's one toggle button — the launcher stays one keypress away even
-// with everything else customized away. The glyph is a one-glyph LABEL with
-// variant primary (never a styled Text child): the engine then draws it in
-// the theme's accent color AND inverts the whole button under the focus and
-// the pointer — a styled child keeps its own color and the selection state
-// lands beside the icon instead of on it (real-machine-verified).
+// with everything else customized away. The label is drawn by the engine as a
+// plain LABEL with variant primary (never a styled Text child, unless the
+// config opts into `colors`): the engine then draws it in the theme's accent
+// color AND inverts the whole button under the focus and the pointer — a
+// styled child keeps its own color and the selection state lands beside the
+// icon instead of on it (real-machine-verified).
 function defaultToggle() {
-  // ＊ is fullwidth — exactly two cells on every terminal, so it sits dead
-  // center inside the button's brackets. ✳ (U+2733) is East-Asian-ambiguous:
-  // engines count one cell, CJK-configured fonts draw two, and the right
-  // bracket drifts (real-machine-verified).
-  return { label: '＊', hotkey: 'm' };
+  // "CCS" — cc-statusline's own initials. Pure ASCII: three single cells on
+  // every terminal, so the button's brackets never drift. (＊ was fullwidth
+  // and steady too; ✳ U+2733 was not: engines count one cell, CJK fonts draw
+  // two, and the right bracket drifts — real-machine-verified.)
+  return { label: 'CCS', hotkey: 'm' };
 }
+
+// Colors `toggle.colors` may name: the section colors this mod already draws,
+// `red` (command results), and the theme keys of the official type
+// declarations. Anything else is dropped at load — one unknown name would
+// make the engine refuse the whole band tree.
+const TOGGLE_COLORS = [
+  'yellow', 'cyan', 'blue', 'green', 'gray', 'red',
+  'success', 'warning', 'error', 'suggestion', 'subtle', 'remember', 'inactive', 'text', 'inverseText', 'claude',
+];
 
 function configTemplate() {
   return `${JSON.stringify(
     {
-      _doc: 'cc-statusline mod buttons. The band shows one toggle; it opens the one-view launcher (or /ccsl from the composer). Actions: pane=<pane id> | slash=<command> (fills /<command> — Enter runs it; permissions opens CC dialog, no mode setter API yet) | prompt=<text> (fills the composer — Enter sends; nothing runs unconfirmed) | url=<https://...> | run=[argv]. Sections by type: slash/pane=⚡快捷切换 prompt=✏提示词 url=🔗链接 run=$命令; group=<name> gives a button its own section. toggle restyles the band button (label/hotkey). contextWindow: model window in tokens for the 80%/90% budget alerts (default 200000). hideBelow: below this many columns the mod hides completely (default 100). band:false removes the band row (/ccsl remains). hotkey: one digit/lowercase letter, works while the site (band or pane) holds focus — duplicates are dropped with a note. Reload with /ccsl-buttons.',
-      toggle: { label: '＊', hotkey: 'm' },
+      _doc: 'cc-statusline mod buttons. The band shows one toggle; it opens the one-view launcher (or /ccsl from the composer). Actions: pane=<pane id> | slash=<command> (fills /<command> — Enter runs it; permissions opens CC dialog, no mode setter API yet) | prompt=<text> (fills the composer — Enter sends; nothing runs unconfirmed) | url=<https://...> | run=[argv]. Sections by type: slash/pane=⚡快捷切换 prompt=✏提示词 url=🔗链接 run=$命令; group=<name> gives a button its own section. toggle restyles the band button (label/hotkey; colors: optional, one theme key or #hex per label character, drawn as colored letters). contextWindow: fallback context window in tokens for the 80%/90% alerts when the live window is unavailable (default 200000). hideBelow: below this many columns the mod hides completely (default 100). band:false removes the band row (/ccsl remains). hotkey: one digit/lowercase letter, works while the site (band or pane) holds focus — duplicates are dropped with a note. Reload with /ccsl-buttons.',
+      toggle: { label: 'CCS', hotkey: 'm' },
       contextWindow: 200000,
       hideBelow: 100,
       buttons: [
@@ -1019,6 +1033,149 @@ const LEGACY_TEMPLATES = [
   ]
 }
 `,
+`{
+  "_doc": "cc-statusline mod buttons. The band shows one toggle; it opens the one-view launcher (or /ccsl from the composer). Actions: pane=<pane id> | slash=<command> (fills /<command> — Enter runs it; permissions opens CC dialog, no mode setter API yet) | prompt=<text> (fills the composer — Enter sends; nothing runs unconfirmed) | url=<https://...> | run=[argv]. Sections by type: slash/pane=⚡快捷切换 prompt=✏提示词 url=🔗链接 run=$命令; group=<name> gives a button its own section. toggle restyles the band button (label/hotkey). contextWindow: model window in tokens for the 80%/90% budget alerts (default 200000). hideBelow: below this many columns the mod hides completely (default 100). band:false removes the band row (/ccsl remains). hotkey: one digit/lowercase letter, works while the site (band or pane) holds focus — duplicates are dropped with a note. Reload with /ccsl-buttons.",
+  "toggle": {
+    "label": "＊",
+    "hotkey": "m"
+  },
+  "contextWindow": 200000,
+  "hideBelow": 100,
+  "buttons": [
+    {
+      "label": "快速模式",
+      "hotkey": "f",
+      "slash": "fast"
+    },
+    {
+      "label": "权限设置",
+      "hotkey": "p",
+      "slash": "permissions"
+    },
+    {
+      "label": "模型选择",
+      "hotkey": "o",
+      "slash": "model"
+    },
+    {
+      "label": "压缩上下文",
+      "hotkey": "k",
+      "slash": "compact"
+    },
+    {
+      "label": "用量面板",
+      "hotkey": "u",
+      "pane": "ccsl-usage"
+    },
+    {
+      "label": "继续任务",
+      "hotkey": "n",
+      "prompt": "继续上次中断的任务：先回顾我们最近在做什么，然后接着完成。"
+    },
+    {
+      "label": "测试并修复",
+      "hotkey": "t",
+      "prompt": "运行完整测试套件；若有失败：定位根因后修复，再跑一遍直到全绿。总结改了什么。"
+    },
+    {
+      "label": "审查改动",
+      "hotkey": "r",
+      "prompt": "审查当前 git diff：找正确性 bug、边界情况和安全隐患，按严重程度列出，先不改代码。"
+    },
+    {
+      "label": "修复告警",
+      "hotkey": "l",
+      "prompt": "运行 lint 和类型检查，修复所有告警，不改变行为。"
+    },
+    {
+      "label": "重构文件",
+      "hotkey": "w",
+      "prompt": "重构当前文件：提高可读性、消除重复，不改变任何行为；改完运行测试验证。"
+    },
+    {
+      "label": "补文档",
+      "hotkey": "d",
+      "prompt": "为刚才的改动更新文档：面向新用户，简明，附使用示例。"
+    },
+    {
+      "label": "写提交",
+      "hotkey": "s",
+      "prompt": "把当前改动写成一条 conventional commit 并提交（不要推送），提交信息说明为什么这样改。"
+    },
+    {
+      "label": "定位bug",
+      "hotkey": "b",
+      "prompt": "根据我贴的错误信息系统性定位根因：先复现、再缩小范围；修复前先说明根因。"
+    },
+    {
+      "label": "性能分析",
+      "hotkey": "q",
+      "prompt": "找出当前最热路径的性能瓶颈：先测量再优化，给出前后对比数据。"
+    },
+    {
+      "label": "解释架构",
+      "hotkey": "x",
+      "prompt": "解释这个仓库：模块划分、关键数据流、要改某类东西该去哪里，面向新人。"
+    },
+    {
+      "label": "仓库",
+      "hotkey": "a",
+      "url": "https://github.com/tangjianfang/claudecode-statusline"
+    },
+    {
+      "label": "议题",
+      "hotkey": "i",
+      "url": "https://github.com/tangjianfang/claudecode-statusline/issues"
+    },
+    {
+      "label": "git状态",
+      "hotkey": "g",
+      "run": [
+        "git",
+        "status",
+        "-sb"
+      ]
+    },
+    {
+      "label": "同步拉取",
+      "hotkey": "y",
+      "run": [
+        "git",
+        "pull",
+        "--ff-only"
+      ]
+    },
+    {
+      "label": "最近提交",
+      "hotkey": "j",
+      "run": [
+        "git",
+        "log",
+        "--oneline",
+        "-5"
+      ]
+    },
+    {
+      "label": "构建示例",
+      "hotkey": "v",
+      "run": [
+        "npm",
+        "run",
+        "build"
+      ]
+    },
+    {
+      "label": "其他命令",
+      "hotkey": "z",
+      "group": "misc",
+      "run": [
+        "node",
+        "--version"
+      ]
+    }
+  ]
+}
+`,
 ];
 
 // The upgraded template for an untouched legacy config file, else null.
@@ -1053,11 +1210,26 @@ function normalizeButton(b) {
 }
 
 // Normalize the band toggle: unusable parts fall back to the defaults.
+// `colors` is optional — one entry per label character (by code point), each
+// a name from TOGGLE_COLORS or a #hex color, at most six. A letter whose
+// entry is missing or unusable keeps the button's own color; junk is dropped
+// rather than passed on, because one unknown color would make the engine
+// refuse the band.
 function normalizeToggle(t) {
   const out = defaultToggle();
   if (!t || typeof t !== 'object') return out;
   if (typeof t.label === 'string' && t.label) out.label = clip(t.label, 6);
   if (typeof t.hotkey === 'string' && /^[0-9a-z]$/.test(t.hotkey)) out.hotkey = t.hotkey;
+  if (Array.isArray(t.colors)) {
+    const n = Math.max(Array.from(out.label).length, Math.min(t.colors.length, 6));
+    const colors = Array.from({ length: n }, (_, i) => {
+      const c = t.colors[i];
+      return typeof c === 'string' && (TOGGLE_COLORS.includes(c) || /^#[0-9a-fA-F]{3,8}$/.test(c))
+        ? c
+        : null;
+    });
+    if (colors.some(Boolean)) out.colors = colors;
+  }
   return out;
 }
 
@@ -1274,8 +1446,16 @@ export function register(on) {
           await $.store.set('usage-cost-total', costAll);
         }, null);
         // Context-budget alert: one toast per threshold per fill cycle; a
-        // drop back under 70% (a compact, a new session) re-arms them.
-        const ratio = rec.ctx / ctxWindow;
+        // drop back under 70% (a compact, a new session) re-arms them. The
+        // ratio uses the session's live context figures — a 1M-window session
+        // must not be told it is "80% full" at 160k tokens.
+        await safe(async () => {
+          const u = await $.session.usage(); // the status line's own figures
+          if (u && u.context && typeof u.context.window === 'number' && u.context.window > 0) sessionCtx = u.context;
+        }, null);
+        const ratio =
+          (sessionCtx && typeof sessionCtx.tokens === 'number' ? sessionCtx.tokens : rec.ctx) /
+          (sessionCtx ? sessionCtx.window : ctxWindow);
         if (ratio >= 0.9 && warnedCtx < 0.9) {
           warnedCtx = 0.9;
           $.ui.toast(`ccsl: 上下文已用 ${Math.round(ratio * 100)}% — 建议 /compact 压缩`);
@@ -1345,7 +1525,7 @@ export function register(on) {
         paneUp = true;
         await $.ui.open({
           id: BUTTONS_PANE,
-          title: '✳ 启动器',
+          title: `${(toggle || defaultToggle()).label} 启动器`,
           focus: true,
           closeOnEscape: true,
           rows: launcherRows(),
@@ -1609,49 +1789,68 @@ export function register(on) {
       return next(e);
     }
     const t = toggle || defaultToggle();
-    const toggleBtn = ui.Button({
-      key: 'ccsl-toggle',
-      label: t.label,
-      hotkey: t.hotkey,
-      variant: 'primary',
-      onPress: () => {
-        // Synchronous dispatch — no await before open/close, ever.
-        try {
-          if (paneUp) {
-            paneUp = false;
-            $.ui.close({ id: BUTTONS_PANE }).catch(err => $.ui.toast(`ccsl: ${err && err.message}`));
-          } else if (inlineUp) {
-            inlineUp = false;
-            $.ui.invalidate('ui.render');
-          } else {
-            paneUp = true;
-            $.ui
-              .open({
-                id: BUTTONS_PANE,
-                title: '✳ 启动器',
-                focus: true,
-                closeOnEscape: true,
-                rows: launcherRows(),
-              })
-              .then(r => {
-                if (r && r.isPlaced === false) {
-                  paneUp = false;
-                  inlineUp = true;
-                  $.ui.toast(`ccsl: 面板暂不摆放 (${r && r.reason}) — 已在带内展开`);
-                  $.ui.invalidate('ui.render');
-                }
-              })
-              .catch(err => {
-                paneUp = false;
-                $.ui.toast(`ccsl: ${err && err.message}`);
-              });
-          }
-        } catch (err) {
+    // Synchronous dispatch — no await before open/close, ever (see above).
+    const togglePress = () => {
+      try {
+        if (paneUp) {
           paneUp = false;
-          $.ui.toast(`ccsl: ${err && err.message}`);
+          $.ui.close({ id: BUTTONS_PANE }).catch(err => $.ui.toast(`ccsl: ${err && err.message}`));
+        } else if (inlineUp) {
+          inlineUp = false;
+          $.ui.invalidate('ui.render');
+        } else {
+          paneUp = true;
+          $.ui
+            .open({
+              id: BUTTONS_PANE,
+              title: `${(toggle || defaultToggle()).label} 启动器`,
+              focus: true,
+              closeOnEscape: true,
+              rows: launcherRows(),
+            })
+            .then(r => {
+              if (r && r.isPlaced === false) {
+                paneUp = false;
+                inlineUp = true;
+                $.ui.toast(`ccsl: 面板暂不摆放 (${r && r.reason}) — 已在带内展开`);
+                $.ui.invalidate('ui.render');
+              }
+            })
+            .catch(err => {
+              paneUp = false;
+              $.ui.toast(`ccsl: ${err && err.message}`);
+            });
         }
-      },
-    });
+      } catch (err) {
+        paneUp = false;
+        $.ui.toast(`ccsl: ${err && err.message}`);
+      }
+    };
+    // toggle.colors: each letter a colored Text child drawn in place of the
+    // label (the label still names the control); a letter with no usable
+    // color stays a plain string. Opt-in because of what the 3.6.0 real
+    // machine showed: styled children keep their own color, so the focus and
+    // pointer inversion no longer covers the letters.
+    const letters = t.colors
+      ? Array.from(t.label).map((ch, i) =>
+          t.colors[i] ? ui.Text({ key: `ccsl-toggle-${i}`, color: t.colors[i], children: ch }) : ch)
+      : null;
+    const toggleBtn = letters
+      ? ui.Button({
+          key: 'ccsl-toggle',
+          label: t.label,
+          hotkey: t.hotkey,
+          variant: 'primary',
+          children: letters,
+          onPress: togglePress,
+        })
+      : ui.Button({
+          key: 'ccsl-toggle',
+          label: t.label,
+          hotkey: t.hotkey,
+          variant: 'primary',
+          onPress: togglePress,
+        });
     // The toggle stays at the LEFT of the band; while a model turn runs, a
     // dim marker beside it says so (e.props.isWorking is the engine's word).
     const rowKids = [toggleBtn];
@@ -1739,7 +1938,7 @@ export function register(on) {
         }
       };
       sectionEls(ui, pressButton, 'ccsl-inline', e.props && e.props.bodyColumns).forEach(k => kids.push(k));
-      kids.push(ui.Text({ key: 'ccsl-inline-hint', dimColor: true, children: '再按一次 ✳ 收起' }));
+      kids.push(ui.Text({ key: 'ccsl-inline-hint', dimColor: true, children: `再按一次 ${(toggle || defaultToggle()).label} 收起` }));
     }
     const band = ui.Box({ key: 'ccsl-band', flexDirection: 'column', children: kids });
     const inner = await safe(() => next(e), null);
@@ -1773,9 +1972,20 @@ export function register(on) {
     const recent = history.slice(-60);
     const bars = spark(recent.map(r => r.out));
     const last = history[history.length - 1];
-    const ctxTxt = last && last.ctx
-      ? `ctx ${fmt(last.ctx)}/${fmt(ctxWindow)} (${Math.min(99, Math.round((last.ctx / ctxWindow) * 100))}%)`
-      : null;
+    // The same figures the status line shows: the session's live context when
+    // the engine reports it, else our own estimate over the configured window.
+    await safe(async () => {
+      const u = await $.session.usage(); // the status line's own figures
+      if (u && u.context && typeof u.context.window === 'number' && u.context.window > 0) sessionCtx = u.context;
+    }, null);
+    let ctxTxt = null;
+    if (last && last.ctx) {
+      const live = sessionCtx && typeof sessionCtx.window === 'number' ? sessionCtx : null;
+      const tokens = live && typeof live.tokens === 'number' ? live.tokens : last.ctx;
+      const win = live ? live.window : ctxWindow;
+      const pct = live && typeof live.percent === 'number' ? Math.round(live.percent) : Math.round((tokens / win) * 100);
+      ctxTxt = `ctx ${fmt(tokens)}/${fmt(win)} (${Math.min(99, pct)}%)`;
+    }
     return ui.Box({
       key: 'ccsl-pane',
       flexDirection: 'column',
@@ -1790,7 +2000,7 @@ export function register(on) {
             try {
               $.ui.open({
                 id: BUTTONS_PANE,
-                title: '✳ 启动器',
+                title: `${(toggle || defaultToggle()).label} 启动器`,
                 focus: true,
                 closeOnEscape: true,
                 rows: launcherRows(),

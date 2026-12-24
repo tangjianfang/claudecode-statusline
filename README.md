@@ -10,7 +10,7 @@ Main session — two lines; every segment appears only when the data exists:
 
 ```
 [Sonnet 5] 📁 my-project 🌿 main PR#123👀 🌳wt:my-wt ctx:42%/200k
-TPS:38.2 out:1.2k cache:15k pc:87%(5m) Σ↓120k ↑8.4k +120/-15 ~cost:$0.31 dur:2m 14s 5h:24% (2h06m) 7d:81% sp:45% ⚡fast 🧠think eff:high
+TPS:38.2 out:1.2k cache:15k pc:87%(5m) Σ↓120k ↑8.4k +120/-15 ~cost:$0.31 dur:2m 14s 5h:24% (2h06m) 7d:81% sp:45% ⚡fast 🧠think eff:high mcp:5/7
 ```
 
 | Segment | Meaning |
@@ -28,6 +28,7 @@ TPS:38.2 out:1.2k cache:15k pc:87%(5m) Σ↓120k ↑8.4k +120/-15 ~cost:$0.31 du
 | `dur:` | Session duration |
 | `5h:` `7d:` `sp:` | Rate-limit / spend-limit usage, with a compact time-to-reset; `sp:` shows `$used/$limit` dollars behind a gateway when available |
 | `⚡fast` `🧠think` `eff:` `VIM:` `style:` | Mode flags; the trailing `v2.x` is the Claude Code version, `ccsl2.x` the status line's own version (a stale install becomes visible) |
+| `mcp:5/7` | MCP servers: enabled over installed, counted from Claude Code's own config: user, project and project-local servers plus the ones enabled plugins ship, honouring what `/mcp` switched off and the approvals in a trusted project's `.claude/settings.json` and `settings.local.json`; `mcp:0` when none. Config-level only — whether a server actually connected is not knowable from a status line |
 
 Subagent rows — one line per task, real stats from the agent's own transcript when available (`TPS`), payload-derived fallback otherwise (`tok/s`):
 
@@ -91,7 +92,7 @@ A Claude Code **mod** shipped alongside the status line. It runs inside Claude C
 
 `cc-statusline --install` offers to copy it to `~/.claude/skills/cc-statusline-mod/` (loaded at every startup); preview one session with `claude --plugin-dir /path/to/node_modules/@tangjianfang/claudecode-statusline/mod`. Then:
 
-1. Press `m` (or click `＊`, the accent-colored star at the left of the band) — the launcher opens
+1. Press `m` (or click `CCS`, the accent-colored button at the left of the band) — the launcher opens
 2. Click a button — or press its hotkey once the pane has the keys. Opened from the band it doesn't have them yet (the band holds the keys and focus is only a request); click the pane, or run `/ccsl`, which places it with the keyboard at any width. Commands and links run at once; prompts and mode switches **fill the composer** — review, then Enter. Esc closes
 
 What you see — every function on screen at once, grouped into colored cards:
@@ -129,7 +130,7 @@ On a terminal too narrow to seat the pane, the same view expands inline in the b
 
 A mod can't set permission modes (API limitation) — `p` opens Claude Code's permissions dialog, which is the shortest path.
 
-`/ccsl-usage` opens the usage pane: per-request output sparkline, cumulative totals, **cost** (`$X 会话 · $Y 累计` — computed from the same `~/.claude/pricing.json` the status line uses; run `pricing-updater` once to generate it) and the context estimate `ctx n/200k (%)`. The totals window is a rolling "last 240 requests" across sessions and includes subagent steps; two concurrent sessions share one history (last writer wins). A toast warns once when the context passes 80% and 90% of the window (set `contextWindow` in `~/.claude/ccsl-buttons.json`; re-arms after a `/compact`). While a turn runs, a dim `· 运行中` marks the band.
+`/ccsl-usage` opens the usage pane: per-request output sparkline, cumulative totals, **cost** (`$X 会话 · $Y 累计` — computed from the same `~/.claude/pricing.json` the status line uses; run `pricing-updater` once to generate it) and the context line `ctx n/<window> (%)` — the session's live figures, the same numbers the status line shows. The totals window is a rolling "last 240 requests" across sessions and includes subagent steps; two concurrent sessions share one history (last writer wins). A toast warns once when the context passes 80% and 90% of that window (`contextWindow` in `~/.claude/ccsl-buttons.json` is only the fallback for Claude Code builds without the live figures; re-arms after a `/compact`). While a turn runs, a dim `· 运行中` marks the band.
 
 `/ccsl` toggles the launcher straight from the composer — unlike the band button it always takes the keyboard (hotkeys work at once), it places at any width, and it's the entry point while the mod is hidden below `hideBelow`. Optional key bindings:
 
@@ -150,7 +151,7 @@ Buttons live in `~/.claude/ccsl-buttons.json` (auto-created with the template ab
 
 ```json
 {
-  "toggle": { "label": "✳", "hotkey": "m" },
+  "toggle": { "label": "CCS", "hotkey": "m" },
   "buttons": [
     { "label": "快速模式", "hotkey": "f", "slash": "fast" },
     { "label": "预检", "hotkey": "c", "prompt": "Check CI status and summarize failures." },
@@ -163,7 +164,7 @@ Buttons live in `~/.claude/ccsl-buttons.json` (auto-created with the template ab
 ```
 
 - `slash` fills `/<command>` (fast, permissions, model, compact…); `prompt` fills the text — Enter sends it, nothing runs unconfirmed; `url`, `run`, `pane` open a bookmark, a host command, or a mod pane at once
-- `group` gives a button its own section; `toggle` restyles the band button (label/hotkey); `contextWindow` sets the token window for the budget alerts (default 200000); `hideBelow` hides the mod entirely below that many columns (default 100 — small terminals are never fought over, `/ccsl` still works); `band: false` removes the band row for command-only use
+- `group` gives a button its own section; `toggle` restyles the band button (label/hotkey), and `"colors": ["yellow", "cyan", "green"]` inside it draws one colored letter each (a theme key or `#hex`; the pane title and the inline hint follow `label`); `contextWindow` is the fallback token window for the budget alerts when the live window is unavailable (default 200000); `hideBelow` hides the mod entirely below that many columns (default 100 — small terminals are never fought over, `/ccsl` still works); `band: false` removes the band row for command-only use
 - hotkeys: one digit or lowercase letter, live while the launcher holds focus — duplicates are dropped at load with a note
 
 Edit the file, then `/ccsl-buttons` reloads it (skipped entries and duplicate hotkeys are reported; a broken file keeps the last good config and says why). A file that still byte-matches an old factory template upgrades itself automatically on load — your edits are never overwritten. Note the file is a one-press host-command entry point: treat write access to it accordingly.

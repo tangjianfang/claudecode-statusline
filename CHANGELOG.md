@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.9.0] - 2026-12-25
+
+### Added
+- Status line: `mcp:<enabled>/<installed>` on the second line, the MCP servers of the current project counted from Claude Code's own config (user, project and project-local servers, plus the ones enabled plugins ship; servers switched off in `/mcp` and the approvals in a trusted project's settings files are honoured). `mcp:0` when none; hidden when the state file cannot be read; dropped early on narrow terminals. Config-level only: the status line payload carries no MCP data, so connection state is not knowable.
+- Mod: `toggle.colors`, optional: one theme key or `#hex` per letter of the band button's label, drawn as colored letters. Off by default, because colored children keep their own color under focus and the button no longer inverts as a whole (the 3.6.0 real-machine finding).
+
+### Changed
+- Mod: the factory band button is `CCS` (cc-statusline's initials; pure ASCII, three steady cells on every terminal) instead of `＊`. The launcher pane's title and the inline "再按一次 … 收起" hint follow `toggle.label`. An untouched 3.8.x factory config upgrades itself on load.
+
+### Fixed
+- Mod: the usage pane's `ctx` line and the 80%/90% context alerts now use the session's live context window (`$.session.usage()`, Claude Code 2.1.346+), the same figures the status line shows. A 1M-window session no longer reads `ctx 160k/200k` and is no longer warned "80% full" at 160k tokens. `contextWindow` in the config is now only the fallback.
+
+_Note: 3.0.0 to 3.8.1 shipped without changelog entries. See the companion-mod section of the README and the git history._
+
 ## [Unreleased]
 
 ### Added
