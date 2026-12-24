@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.10.0] - 2026-12-25
+
+### Added
+- Mod: a **category launcher**. Two levels — a kind (快捷 / 提示词 / 常用) holds categories, a category holds buttons — with one category on screen at a time. In the pane `q` `w` `e` pick a kind, `1`–`9` a category and a letter a button; the launcher reopens on the category it was left on. In the band-embedded form the category chips have no digit hotkeys, because a digit typed into an empty prompt presses a band button.
+- Mod: `category` on a button names where it sits, and `hotkey` is optional (letters are assigned per category). `history: false` hides 常用 › 最近.
+- Mod: **常用**, filled from what you use: your most-pressed launcher buttons, most-used skills and commands, and this project's recent prompts. The counts are the mod's own (a `skill.prompt` and a `command.run` gate that pass everything through untouched), seeded once per machine from Claude Code's `skillUsage` and prompt history. Recent prompts are read from the tail of `~/.claude/history.jsonl` only while 常用 is open, and never stored; the store holds names and counts only. `清空记录` empties all of it and hides 最近 until the next session (the mod cannot delete Claude Code's own history).
+
+### Changed
+- Mod: the factory config ships two kinds only — 16 quick switches in 5 categories and 30 prompts in 8 (the 10 earlier prompts are among them, verbatim). Links, commands and `group` still work in a config. Hotkeys are unique per category instead of globally. An untouched 3.9.0 factory config upgrades itself on load; a hand-edited one is kept and its buttons are placed into categories automatically, with any colliding hotkey reassigned and reported in the pane.
+
 ## [3.9.0] - 2026-12-25
 
 ### Added

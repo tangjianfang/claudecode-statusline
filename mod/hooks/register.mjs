@@ -3,24 +3,26 @@
 // Runs INSIDE Claude Code (a plugin "mod"), unlike statusline.js which is a
 // subprocess. That buys two things the status line can't do:
 //   * a single toggle button above the prompt (the AbovePrompt band) that
-//     opens a one-view launcher of quick-action buttons, each with its hotkey,
+//     opens a two-level category launcher of quick-action buttons,
 //   * direct sight of every model request via `turn.step`, so usage stats
 //     arrive with zero transcript parsing.
 //
-// The launcher is ONE VIEW: every function on screen at once, nothing behind
-// a tab or a second click. Sections stack with colored bold headers
-// (⚡快捷切换 ✏提示词 🔗链接 $命令, custom ◆ sections after); 快捷 and 提示词
-// lay out two columns, links and commands one per line (bookmarks show their
-// address; finished commands render their result inline). If the engine won't
-// place the pane (opens outside the person's press dispatch wait undrawn
-// below 144 columns; open() then answers { isPlaced: false, reason }), the
-// same view expands INLINE in the band — reachable at any width, the engine's
-// reason toasted rather than swallowed.
+// The launcher has TWO LEVELS: a kind (快捷 / 提示词 / 常用) holds categories,
+// a category holds buttons, and ONE CATEGORY IS ON SCREEN AT A TIME — kind
+// chips, category chips, the title, then the buttons (two per row; links and
+// commands one per line with their address or argv; a finished command
+// renders its result inline). It reopens on the category it was left on. If
+// the engine won't place the pane (opens outside the person's press dispatch
+// wait undrawn below 144 columns; open() then answers { isPlaced: false,
+// reason }), the same tree expands INLINE in the band — reachable at any
+// width, the engine's reason toasted rather than swallowed, and without the
+// category chips' digit hotkeys (a bare digit in an empty composer answers a
+// band Button).
 //
 // Custom buttons: ~/.claude/ccsl-buttons.json (auto-created with a working
-// engineering template — mode switches, 10 daily prompts, real git/npm
-// commands; /ccsl-buttons reloads it). The band carries only the toggle
-// (restyled via "toggle"). Each button is one of:
+// engineering template — 16 quick switches in 5 categories and 30 prompts in
+// 8; /ccsl-buttons reloads it). The band carries only the toggle (restyled
+// via "toggle"). Each button is one of (hotkey and category are optional):
 //   { label, hotkey, pane:   "ccsl-usage" }                  open a mod pane
 //   { label, hotkey, slash:  "fast" }        fill "/fast" — Enter runs it
 //                                            (interactive commands like /model
@@ -30,13 +32,21 @@
 //   { label, hotkey, prompt: "text" }        fill the prompt — Enter sends it
 //   { label, hotkey, url:    "https://..." }                 open in browser
 //   { label, hotkey, run:    ["npm", "test"] }               host command
-//   { label, hotkey, ..., group: "name" }                    own section
+//   { label, hotkey, ..., group: "name" }                      own category
 // Nothing a person hasn't confirmed runs: slash/prompt buttons FILL the
 // composer (result checked, refusal toasted) and close the launcher — a
 // picked action means back to the conversation. The other kinds keep it
-// open. Hotkeys are the launcher's keyboard: they should stay unique across
-// ALL buttons (only the rendered view can fire them, but one key = one
-// function reads cleanest).
+// open. Hotkeys are the launcher's keyboard and only have to be unique
+// INSIDE a category (one category is mounted at a time, and 36 hotkeys
+// cannot cover 46 factory buttons): a configured letter is kept unless it
+// collides there or with the chrome (q w e, the band toggle, the usage pane's
+// back button; digits belong to the category chips), else one is assigned.
+//
+// 常用 is the third kind and fills itself from usage records in $.store:
+// launcher presses, skill and command uses (counted by gates that pass
+// everything through), and this project's recent prompts — read from the
+// tail of Claude Code's own history file only while 常用 is on screen,
+// shown and never stored. 清空记录 empties the records.
 //
 // API discipline (learned from Claude Code's module validator + runtime):
 //   * $ nouns ($.store, $.ui, $.command, $.fs, $.process, $.prompt) must be
@@ -103,6 +113,42 @@ let inlineUp = false;
 
 // Last finished host command, rendered inline under the $命令 section.
 let lastRun = null;
+
+// --- Category launcher (3.10.0) -------------------------------------------
+// Two levels: a KIND (quick switches / prompts / most used) holds CATEGORIES,
+// a category holds buttons. One category is on screen at a time, so hotkeys
+// only have to be unique inside a category and can be reused across them —
+// with 36 hotkeys to go around and 46 factory buttons, one global hotkey per
+// button cannot work.
+let view = null; // { kind, cat } — the category on screen, remembered in the store
+let launcher = { kinds: [], dropped: [] }; // built from the loaded buttons
+// Usage records behind 常用: launcher presses, skill uses, command uses.
+let presses = {};
+let skillCounts = {};
+let commandCounts = {};
+let countsSeeded = false; // the one-time import from Claude Code's own files ran
+let historyOn = true; // config "history": false hides 最近
+let recent = { at: 0, items: [] }; // 最近, re-read at most every 30 s
+let recentOff = false; // 清空记录 hides 最近 for the rest of the session: the mod cannot delete Claude Code's own history
+
+const KIND_STYLES = [
+  { key: 'quick', title: '快捷', color: 'yellow', hotkey: 'q', mark: '⚡' },
+  { key: 'prompt', title: '提示词', color: 'cyan', hotkey: 'w', mark: '✏' },
+  { key: 'used', title: '常用', color: 'green', hotkey: 'e', mark: '★' },
+];
+// Hotkeys the launcher's own chrome owns: the kind chips, the band toggle (m)
+// and the usage pane's back button (b). A button never gets one of these.
+const CHROME_HOTKEYS = new Set(['q', 'w', 'e', 'm', 'b']);
+// Letters given to buttons that name no usable hotkey, in this order.
+const AUTO_HOTKEYS = 'acdfghijklnoprstuvxyz'.split('');
+// Where a slash command with no explicit category belongs.
+const SLASH_CATEGORY = {
+  clear: '会话', compact: '会话', resume: '会话', rewind: '会话',
+  model: '模型', fast: '模型', effort: '模型',
+  permissions: '配置', mcp: '配置', plugin: '配置', hooks: '配置', config: '配置',
+  'code-review': '审查', 'security-review': '审查', diff: '审查',
+  context: '诊断', usage: '诊断', cost: '诊断', doctor: '诊断',
+};
 
 // Run fn, swallow any throw, return fallback. Mods must never break a turn.
 async function safe(fn, fallback) {
@@ -221,36 +267,65 @@ const TOGGLE_COLORS = [
   'success', 'warning', 'error', 'suggestion', 'subtle', 'remember', 'inactive', 'text', 'inverseText', 'claude',
 ];
 
+// The factory button config. Only two kinds of button ship — quick switches
+// and prompts — grouped into categories; 常用 fills itself from what the
+// person actually uses. No factory button pins a hotkey: each category's
+// letters are assigned in order, so the config stays readable and a button
+// can be moved without renumbering anything.
 function configTemplate() {
   return `${JSON.stringify(
     {
-      _doc: 'cc-statusline mod buttons. The band shows one toggle; it opens the one-view launcher (or /ccsl from the composer). Actions: pane=<pane id> | slash=<command> (fills /<command> — Enter runs it; permissions opens CC dialog, no mode setter API yet) | prompt=<text> (fills the composer — Enter sends; nothing runs unconfirmed) | url=<https://...> | run=[argv]. Sections by type: slash/pane=⚡快捷切换 prompt=✏提示词 url=🔗链接 run=$命令; group=<name> gives a button its own section. toggle restyles the band button (label/hotkey; colors: optional, one theme key or #hex per label character, drawn as colored letters). contextWindow: fallback context window in tokens for the 80%/90% alerts when the live window is unavailable (default 200000). hideBelow: below this many columns the mod hides completely (default 100). band:false removes the band row (/ccsl remains). hotkey: one digit/lowercase letter, works while the site (band or pane) holds focus — duplicates are dropped with a note. Reload with /ccsl-buttons.',
+      _doc: 'cc-statusline mod buttons. The band shows one toggle; it opens the launcher — two levels: 快捷 (commands, links) / 提示词 (prompts) / 常用 (most used), then the categories of that kind. Only one category is on screen at a time and the launcher reopens where you left it. Actions: pane=<pane id> | slash=<command> (fills /<command> — Enter runs it; permissions opens CC dialog, no mode setter API yet) | prompt=<text> (fills the composer — Enter sends; nothing runs unconfirmed) | url=<https://...> | run=[argv]. category: which category of its kind a button sits in (default: by action and command); group=<name> means the same under 快捷. hotkey: optional, one lowercase letter, unique within its category — q w e m b belong to the launcher and digits to the categories; left out = assigned automatically. toggle restyles the band button (label/hotkey; colors: optional, one theme key or #hex per label character, drawn as colored letters). contextWindow: fallback context window in tokens for the 80%/90% alerts when the live window is unavailable (default 200000). history:false hides 常用 › 最近, which reads your recent prompts from Claude Code\'s own history when that category opens (the mod never stores them). hideBelow: below this many columns the mod hides completely (default 100). band:false removes the band row (/ccsl remains). Reload with /ccsl-buttons.',
       toggle: { label: 'CCS', hotkey: 'm' },
       contextWindow: 200000,
       hideBelow: 100,
       buttons: [
-        { label: '快速模式', hotkey: 'f', slash: 'fast' },
-        { label: '权限设置', hotkey: 'p', slash: 'permissions' },
-        { label: '模型选择', hotkey: 'o', slash: 'model' },
-        { label: '压缩上下文', hotkey: 'k', slash: 'compact' },
-        { label: '用量面板', hotkey: 'u', pane: PANE },
-        { label: '继续任务', hotkey: 'n', prompt: '继续上次中断的任务：先回顾我们最近在做什么，然后接着完成。' },
-        { label: '测试并修复', hotkey: 't', prompt: '运行完整测试套件；若有失败：定位根因后修复，再跑一遍直到全绿。总结改了什么。' },
-        { label: '审查改动', hotkey: 'r', prompt: '审查当前 git diff：找正确性 bug、边界情况和安全隐患，按严重程度列出，先不改代码。' },
-        { label: '修复告警', hotkey: 'l', prompt: '运行 lint 和类型检查，修复所有告警，不改变行为。' },
-        { label: '重构文件', hotkey: 'w', prompt: '重构当前文件：提高可读性、消除重复，不改变任何行为；改完运行测试验证。' },
-        { label: '补文档', hotkey: 'd', prompt: '为刚才的改动更新文档：面向新用户，简明，附使用示例。' },
-        { label: '写提交', hotkey: 's', prompt: '把当前改动写成一条 conventional commit 并提交（不要推送），提交信息说明为什么这样改。' },
-        { label: '定位bug', hotkey: 'b', prompt: '根据我贴的错误信息系统性定位根因：先复现、再缩小范围；修复前先说明根因。' },
-        { label: '性能分析', hotkey: 'q', prompt: '找出当前最热路径的性能瓶颈：先测量再优化，给出前后对比数据。' },
-        { label: '解释架构', hotkey: 'x', prompt: '解释这个仓库：模块划分、关键数据流、要改某类东西该去哪里，面向新人。' },
-        { label: '仓库', hotkey: 'a', url: 'https://github.com/tangjianfang/claudecode-statusline' },
-        { label: '议题', hotkey: 'i', url: 'https://github.com/tangjianfang/claudecode-statusline/issues' },
-        { label: 'git状态', hotkey: 'g', run: ['git', 'status', '-sb'] },
-        { label: '同步拉取', hotkey: 'y', run: ['git', 'pull', '--ff-only'] },
-        { label: '最近提交', hotkey: 'j', run: ['git', 'log', '--oneline', '-5'] },
-        { label: '构建示例', hotkey: 'v', run: ['npm', 'run', 'build'] },
-        { label: '其他命令', hotkey: 'z', group: 'misc', run: ['node', '--version'] },
+        { label: '清空上下文', slash: 'clear', category: '会话' },
+        { label: '压缩上下文', slash: 'compact', category: '会话' },
+        { label: '恢复会话', slash: 'resume', category: '会话' },
+        { label: '模型选择', slash: 'model', category: '模型' },
+        { label: '快速模式', slash: 'fast', category: '模型' },
+        { label: '推理力度', slash: 'effort', category: '模型' },
+        { label: '权限设置', slash: 'permissions', category: '配置' },
+        { label: 'MCP列表', slash: 'mcp', category: '配置' },
+        { label: '插件管理', slash: 'plugin', category: '配置' },
+        { label: '代码审查', slash: 'code-review', category: '审查' },
+        { label: '安全审查', slash: 'security-review', category: '审查' },
+        { label: '查看改动', slash: 'diff', category: '审查' },
+        { label: '用量面板', pane: PANE, category: '诊断' },
+        { label: '上下文明细', slash: 'context', category: '诊断' },
+        { label: '用量限额', slash: 'usage', category: '诊断' },
+        { label: '环境体检', slash: 'doctor', category: '诊断' },
+        { label: '继续任务', category: '续接', prompt: '继续上次中断的任务：先回顾我们最近在做什么，然后接着完成。' },
+        { label: '总结改动', category: '续接', prompt: '用 3 行总结当前未提交的改动，并指出还没完成的部分；先不改代码。' },
+        { label: '列出待办', category: '续接', prompt: '列出这个任务还没做完的事，按优先级排序，等我确认再动手。' },
+        { label: '测试并修复', category: '测试', prompt: '运行完整测试套件；若有失败：定位根因后修复，再跑一遍直到全绿。总结改了什么。' },
+        { label: '补单元测试', category: '测试', prompt: '为刚改动的代码补单元测试，覆盖边界情况；测试全绿后停止，不改生产代码。' },
+        { label: '修构建错误', category: '测试', prompt: '构建项目并修复所有编译错误，保持行为不变；最后贴出构建输出证明通过。' },
+        { label: '修复告警', category: '测试', prompt: '运行 lint 和类型检查，修复所有告警，不改变行为。' },
+        { label: '审查改动', category: '审查', prompt: '审查当前 git diff：找正确性 bug、边界情况和安全隐患，按严重程度列出，先不改代码。' },
+        { label: '安全审查', category: '审查', prompt: '对当前改动做安全审查：注入、越权、信息泄露；按严重程度列出问题，先不改代码。' },
+        { label: '核对约定', category: '审查', prompt: '检查当前改动是否符合 CLAUDE.md 的约定，逐条列出违规项，不改代码。' },
+        { label: '清理死代码', category: '审查', prompt: '找出当前文件里的死代码和未使用的依赖，先列清单，等我确认再删。' },
+        { label: '重构文件', category: '重构', prompt: '重构当前文件：提高可读性、消除重复，不改变任何行为；改完运行测试验证。' },
+        { label: '性能分析', category: '重构', prompt: '找出当前最热路径的性能瓶颈：先测量再优化，给出前后对比数据。' },
+        { label: '简化函数', category: '重构', prompt: '简化我指出的函数：降低复杂度、消除重复，行为不变；测试全绿后停止。' },
+        { label: '迁移旧API', category: '重构', prompt: '把当前文件里对旧 API 的用法迁移到新 API，以编译和测试通过为准；不确定的地方先问我。' },
+        { label: '补文档', category: '文档', prompt: '为刚才的改动更新文档：面向新用户，简明，附使用示例。' },
+        { label: '补注释', category: '文档', prompt: '为刚改动的代码补注释，只写代码本身看不出来的原因和取舍，不改任何逻辑。' },
+        { label: '画架构图', category: '文档', prompt: '用 Mermaid 画出这个模块的架构图：模块职责与依赖，与代码结构一一对应。' },
+        { label: '写提交', category: '提交', prompt: '把当前改动写成一条 conventional commit 并提交（不要推送），提交信息说明为什么这样改。' },
+        { label: '写PR说明', category: '提交', prompt: '根据当前分支相对主干的改动写一份 PR 说明：改了什么、为什么、怎么验证的；先给我看，不要创建 PR。' },
+        { label: '检查工作区', category: '提交', prompt: '检查工作区：未提交的改动、未跟踪的文件、stash，列清单等我处理，不要删任何东西。' },
+        { label: '同步主干', category: '提交', prompt: '把 main 的最新改动合进当前分支，有冲突先停下来报告，不要自行解决。' },
+        { label: '定位bug', category: '调试', prompt: '根据我贴的错误信息系统性定位根因：先复现、再缩小范围；修复前先说明根因。' },
+        { label: '复现报错', category: '调试', prompt: '复现我贴的报错，给出完整错误栈和最小复现步骤，先不修。' },
+        { label: '日志取证', category: '调试', prompt: '针对我描述的现象提出最可能的根因，用最少的日志或实验验证它，再用证据回答。' },
+        { label: '先写失败测试', category: '调试', prompt: '针对我描述的现象先写一个会失败的测试，再修到测试通过。' },
+        { label: '解释架构', category: '规划', prompt: '解释这个仓库：模块划分、关键数据流、要改某类东西该去哪里，面向新人。' },
+        { label: '方案取舍', category: '规划', prompt: '评估这个需求：给出至少两个可行方案和各自的取舍，推荐一个并说明理由；等我选了再实现。' },
+        { label: '拆解任务', category: '规划', prompt: '把这个需求拆成带验收标准的任务清单，按依赖顺序排列；先不动代码。' },
+        { label: '评估影响', category: '规划', prompt: '评估这次改动的影响面：哪些调用方、配置、文档会受影响，列出风险；不改代码。' },
       ],
     },
     null,
@@ -1176,6 +1251,149 @@ const LEGACY_TEMPLATES = [
   ]
 }
 `,
+`{
+  "_doc": "cc-statusline mod buttons. The band shows one toggle; it opens the one-view launcher (or /ccsl from the composer). Actions: pane=<pane id> | slash=<command> (fills /<command> — Enter runs it; permissions opens CC dialog, no mode setter API yet) | prompt=<text> (fills the composer — Enter sends; nothing runs unconfirmed) | url=<https://...> | run=[argv]. Sections by type: slash/pane=⚡快捷切换 prompt=✏提示词 url=🔗链接 run=$命令; group=<name> gives a button its own section. toggle restyles the band button (label/hotkey; colors: optional, one theme key or #hex per label character, drawn as colored letters). contextWindow: fallback context window in tokens for the 80%/90% alerts when the live window is unavailable (default 200000). hideBelow: below this many columns the mod hides completely (default 100). band:false removes the band row (/ccsl remains). hotkey: one digit/lowercase letter, works while the site (band or pane) holds focus — duplicates are dropped with a note. Reload with /ccsl-buttons.",
+  "toggle": {
+    "label": "CCS",
+    "hotkey": "m"
+  },
+  "contextWindow": 200000,
+  "hideBelow": 100,
+  "buttons": [
+    {
+      "label": "快速模式",
+      "hotkey": "f",
+      "slash": "fast"
+    },
+    {
+      "label": "权限设置",
+      "hotkey": "p",
+      "slash": "permissions"
+    },
+    {
+      "label": "模型选择",
+      "hotkey": "o",
+      "slash": "model"
+    },
+    {
+      "label": "压缩上下文",
+      "hotkey": "k",
+      "slash": "compact"
+    },
+    {
+      "label": "用量面板",
+      "hotkey": "u",
+      "pane": "ccsl-usage"
+    },
+    {
+      "label": "继续任务",
+      "hotkey": "n",
+      "prompt": "继续上次中断的任务：先回顾我们最近在做什么，然后接着完成。"
+    },
+    {
+      "label": "测试并修复",
+      "hotkey": "t",
+      "prompt": "运行完整测试套件；若有失败：定位根因后修复，再跑一遍直到全绿。总结改了什么。"
+    },
+    {
+      "label": "审查改动",
+      "hotkey": "r",
+      "prompt": "审查当前 git diff：找正确性 bug、边界情况和安全隐患，按严重程度列出，先不改代码。"
+    },
+    {
+      "label": "修复告警",
+      "hotkey": "l",
+      "prompt": "运行 lint 和类型检查，修复所有告警，不改变行为。"
+    },
+    {
+      "label": "重构文件",
+      "hotkey": "w",
+      "prompt": "重构当前文件：提高可读性、消除重复，不改变任何行为；改完运行测试验证。"
+    },
+    {
+      "label": "补文档",
+      "hotkey": "d",
+      "prompt": "为刚才的改动更新文档：面向新用户，简明，附使用示例。"
+    },
+    {
+      "label": "写提交",
+      "hotkey": "s",
+      "prompt": "把当前改动写成一条 conventional commit 并提交（不要推送），提交信息说明为什么这样改。"
+    },
+    {
+      "label": "定位bug",
+      "hotkey": "b",
+      "prompt": "根据我贴的错误信息系统性定位根因：先复现、再缩小范围；修复前先说明根因。"
+    },
+    {
+      "label": "性能分析",
+      "hotkey": "q",
+      "prompt": "找出当前最热路径的性能瓶颈：先测量再优化，给出前后对比数据。"
+    },
+    {
+      "label": "解释架构",
+      "hotkey": "x",
+      "prompt": "解释这个仓库：模块划分、关键数据流、要改某类东西该去哪里，面向新人。"
+    },
+    {
+      "label": "仓库",
+      "hotkey": "a",
+      "url": "https://github.com/tangjianfang/claudecode-statusline"
+    },
+    {
+      "label": "议题",
+      "hotkey": "i",
+      "url": "https://github.com/tangjianfang/claudecode-statusline/issues"
+    },
+    {
+      "label": "git状态",
+      "hotkey": "g",
+      "run": [
+        "git",
+        "status",
+        "-sb"
+      ]
+    },
+    {
+      "label": "同步拉取",
+      "hotkey": "y",
+      "run": [
+        "git",
+        "pull",
+        "--ff-only"
+      ]
+    },
+    {
+      "label": "最近提交",
+      "hotkey": "j",
+      "run": [
+        "git",
+        "log",
+        "--oneline",
+        "-5"
+      ]
+    },
+    {
+      "label": "构建示例",
+      "hotkey": "v",
+      "run": [
+        "npm",
+        "run",
+        "build"
+      ]
+    },
+    {
+      "label": "其他命令",
+      "hotkey": "z",
+      "group": "misc",
+      "run": [
+        "node",
+        "--version"
+      ]
+    }
+  ]
+}
+`,
 ];
 
 // The upgraded template for an untouched legacy config file, else null.
@@ -1188,6 +1406,7 @@ function templateUpgrade(text) {
 function normalizeButton(b) {
   if (!b || typeof b.label !== 'string' || !b.label) return null;
   const out = { label: clip(b.label, 24) };
+  if (typeof b.category === 'string' && b.category.trim()) out.category = clip(b.category.trim(), 12);
   if (typeof b.hotkey === 'string' && /^[0-9a-z]$/.test(b.hotkey)) out.hotkey = b.hotkey;
   if (typeof b.pane === 'string' && b.pane) out.pane = b.pane;
   else if (typeof b.slash === 'string') {
@@ -1239,7 +1458,6 @@ function normalizeToggle(t) {
 function applyConfigText(text) {
   const parsed = JSON.parse(text); // throws — callers catch and set configNote
   const raw = Array.isArray(parsed.buttons) ? parsed.buttons : [];
-  const seenHk = new Set();
   const list = [];
   const skipped = [];
   raw.forEach((b, i) => {
@@ -1248,70 +1466,33 @@ function applyConfigText(text) {
       skipped.push(`#${i + 1} 无效`);
       return;
     }
-    if (norm.hotkey && seenHk.has(norm.hotkey)) {
-      delete norm.hotkey; // a duplicate would collide element keys and kill the tree
-      skipped.push(`#${i + 1} 热键重复`);
-    }
-    if (norm.hotkey) seenHk.add(norm.hotkey);
     list.push(norm);
   });
-  configNote = raw.length && skipped.length
-    ? `接受 ${list.length}/${raw.length} 条，跳过：${skipped.join('；')}`
-    : null;
-  if (raw.length && !list.length) {
-    configNote = `全部 ${raw.length} 条配置无效，已回退默认按钮`;
-  }
   buttons = list.length ? list : defaultButtons();
+  // Hotkeys only have to be unique inside a category (one category is mounted
+  // at a time), so a duplicate is resolved by the model rather than dropped.
+  launcher = buildLauncher(buttons);
+  const notes = [];
+  if (raw.length && skipped.length) notes.push(`接受 ${list.length}/${raw.length} 条，跳过：${skipped.join('；')}`);
+  if (raw.length && !list.length) notes[0] = `全部 ${raw.length} 条配置无效，已回退默认按钮`;
+  if (launcher.dropped.length) notes.push(`热键与分类条或同分类的按钮重复，已自动分配：${launcher.dropped.join('、')}`);
+  configNote = notes.length ? notes.join('。') : null;
   toggle = normalizeToggle(parsed.toggle);
   if (typeof parsed.contextWindow === 'number' && parsed.contextWindow > 0) {
     ctxWindow = parsed.contextWindow;
   }
   hideBelow = typeof parsed.hideBelow === 'number' && parsed.hideBelow >= 0 ? parsed.hideBelow : 100;
+  historyOn = parsed.history !== false;
   bandOn = parsed.band !== false;
   return buttons.length;
 }
 
-// Which launcher section a button lands in: slash/pane → quick switches, the
-// rest by action type, a custom group naming its own section.
-function sectionKey(b) {
-  if (b.group) return b.group;
-  if (b.slash || b.pane) return 'quick';
-  if (typeof b.prompt === 'string') return 'prompt';
-  if (b.url) return 'url';
-  return 'run';
-}
-
-// Section order: the four built-ins in fixed order, custom groups after, in
-// first-appearance order. Header color carries the section's identity.
-const SECTION_STYLES = new Map([
-  ['quick', { title: '⚡ 快捷切换', color: 'yellow' }],
-  ['prompt', { title: '✏ 提示词', color: 'cyan' }],
-  ['url', { title: '🔗 链接', color: 'blue' }],
-  ['run', { title: '$ 命令', color: 'green' }],
-]);
-function sectionModel() {
-  const list = buttons || defaultButtons();
-  const keys = [...SECTION_STYLES.keys()].filter(k => list.some(b => sectionKey(b) === k));
-  const custom = [];
-  for (const b of list) {
-    const k = sectionKey(b);
-    if (b.group && !custom.includes(k)) custom.push(k);
-  }
-  return [...keys, ...custom].map(key => ({
-    key,
-    style: SECTION_STYLES.get(key) || { title: `◆ ${key}`, color: 'gray' },
-    items: list.filter(b => sectionKey(b) === key),
-  }));
-}
-
-// Quick switches and prompts lay out two per row; links and commands one per
-// line. Pairs keep the launcher short enough to scan whole.
+// Two buttons per row: pairs keep the launcher short enough to scan whole.
 function pairRows(items) {
   const rows = [];
   for (let i = 0; i < items.length; i += 2) rows.push(items.slice(i, i + 2));
   return rows;
 }
-const TWO_COLUMN = new Set(['quick', 'prompt']);
 
 // A bookmark-style address: no protocol, capped.
 function displayUrl(url) {
@@ -1342,17 +1523,236 @@ function hostArgv(argv) {
   return argv;
 }
 
-// Content height the pane wants: headers + rows (two-column sections count
-// pairs), an inline run result, the hint line, a line of slack.
-function launcherRows() {
-  const secs = sectionModel();
-  let n = 0;
-  for (const s of secs) {
-    n += 3; // header + the card's two border rows
-    n += TWO_COLUMN.has(s.key) ? Math.ceil(s.items.length / 2) : s.items.length;
+// A button's identity across reloads and sessions: what it does, not how it
+// is labelled or where it sits.
+function buttonId(b) {
+  if (b.clearUsed) return 'clear';
+  if (typeof b.slash === 'string') return `slash:${b.slash}`;
+  if (typeof b.prompt === 'string') return `prompt:${b.prompt}`;
+  if (b.url) return `url:${b.url}`;
+  if (Array.isArray(b.run)) return `run:${b.run.join(' ')}`;
+  return `pane:${b.pane || PANE}`;
+}
+
+// A prompt is its own kind; everything else is a quick switch.
+function kindOf(b) {
+  return typeof b.prompt === 'string' ? 'prompt' : 'quick';
+}
+
+// Which category a button belongs to when the config names none: its group,
+// else its action, else the command's usual home.
+function categoryOf(b) {
+  if (b.category) return b.category;
+  if (b.group) return b.group;
+  if (Array.isArray(b.run)) return '命令';
+  if (b.url) return '链接';
+  if (b.pane) return '诊断';
+  if (typeof b.prompt === 'string') return '提示词';
+  return SLASH_CATEGORY[b.slash] || '其他';
+}
+
+// Hotkeys for one category's buttons. A configured letter is kept unless this
+// category already uses it or the chrome owns it; digits belong to the
+// category chips. Every other button gets the next free automatic letter.
+function assignHotkeys(items, dropped) {
+  const taken = new Set();
+  const out = items.map(b => {
+    const ok =
+      typeof b.hotkey === 'string' && /^[a-z]$/.test(b.hotkey) &&
+      !CHROME_HOTKEYS.has(b.hotkey) && !taken.has(b.hotkey);
+    if (ok) taken.add(b.hotkey);
+    else if (b.hotkey) dropped.push(b.label);
+    return { b, hotkey: ok ? b.hotkey : null, id: buttonId(b) };
+  });
+  for (const it of out) {
+    if (it.hotkey) continue;
+    const next = AUTO_HOTKEYS.find(letter => !taken.has(letter));
+    if (next) {
+      taken.add(next);
+      it.hotkey = next;
+    }
   }
-  if (secs.some(s => s.key === 'run') && lastRun) n += 1;
-  return Math.max(6, Math.min(34, n + 1));
+  return out;
+}
+
+// The launcher's structure for a button list: kinds in a fixed order, each
+// with its categories in first-appearance order. Pure — the draw sites and the
+// height request all read it. 常用 is not here: it is built from the usage
+// records at draw time.
+function buildLauncher(list) {
+  const dropped = [];
+  const kinds = [];
+  for (const style of KIND_STYLES) {
+    if (style.key === 'used') continue;
+    const ofKind = list.filter(b => kindOf(b) === style.key);
+    if (!ofKind.length) continue;
+    const cats = [];
+    for (const b of ofKind) {
+      const key = categoryOf(b);
+      let cat = cats.find(c => c.key === key);
+      if (!cat) cats.push((cat = { key, items: [] }));
+      cat.items.push(b);
+    }
+    kinds.push({
+      ...style,
+      cats: cats.map(c => ({ key: c.key, title: c.key, items: assignHotkeys(c.items, dropped) })),
+    });
+  }
+  return { kinds, dropped };
+}
+
+// One more use of something: a count and the time of the latest.
+function bump(table, key) {
+  const rec = table[key] || { n: 0, t: 0 };
+  rec.n += 1;
+  rec.t = Date.now();
+  table[key] = rec;
+}
+// Only the config's own buttons are counted. A 常用 entry (a skill, a command,
+// a recent prompt) is a shortcut to something else — and a prompt's text must
+// never reach the store.
+function notePress(b) {
+  if (b && !b.clearUsed && (buttons || []).includes(b)) bump(presses, buttonId(b));
+}
+// A plugin's skill is named the way it is typed: plugin:skill.
+function noteSkill(name, plugin) {
+  if (typeof name !== 'string' || !name) return;
+  bump(skillCounts, plugin ? `${plugin}:${name}` : name);
+}
+// The launcher's own commands are chrome, not something the person reaches for.
+function noteCommand(name) {
+  if (typeof name === 'string' && name && !/^ccsl(-|$)/.test(name)) bump(commandCounts, name);
+}
+
+// Seed the 常用 counts from what Claude Code already knows: skill uses from
+// its state file (skillUsage), command uses from the first word of every
+// prompt in its history. Returns the two tables; malformed input gives empty
+// ones rather than an error.
+function importCounts(historyText, stateJson) {
+  const skills = {};
+  const commands = {};
+  const usage = stateJson && typeof stateJson === 'object' ? stateJson.skillUsage : null;
+  if (usage && typeof usage === 'object') {
+    for (const [name, rec] of Object.entries(usage)) {
+      if (rec && typeof rec === 'object' && typeof rec.usageCount === 'number' && rec.usageCount > 0) {
+        skills[name] = { n: rec.usageCount, t: typeof rec.lastUsedAt === 'number' ? rec.lastUsedAt : 0 };
+      }
+    }
+  }
+  for (const line of String(historyText || '').split('\n')) {
+    let row;
+    try {
+      row = JSON.parse(line);
+    } catch {
+      continue; // a blank line, the half line at the start of a tail, junk
+    }
+    const m = row && typeof row.display === 'string' && /^\/([A-Za-z0-9][\w:-]*)/.exec(row.display);
+    if (!m || /^ccsl(-|$)/.test(m[1])) continue; // the mod's own commands are chrome
+    const rec = commands[m[1]] || { n: 0, t: 0 };
+    rec.n += 1;
+    rec.t = typeof row.timestamp === 'number' ? row.timestamp : rec.t;
+    commands[m[1]] = rec;
+  }
+  return { skills, commands };
+}
+
+// The last few distinct prompts of one project from Claude Code's history
+// file, newest first: not commands, carrying no paste, short enough to show.
+// The text may start mid-line (it is a file tail); that line simply fails to
+// parse.
+function parseRecent(text, cwd, limit) {
+  const fold = p => String(p || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  const want = fold(cwd);
+  const out = [];
+  const seen = new Set();
+  const lines = String(text || '').split('\n');
+  for (let i = lines.length - 1; i >= 0 && out.length < limit; i--) {
+    let row;
+    try {
+      row = JSON.parse(lines[i]);
+    } catch {
+      continue;
+    }
+    const display = row && typeof row.display === 'string' ? row.display.trim() : '';
+    if (!display || display.length > 120 || /^\//.test(display)) continue;
+    if (want && fold(row.project) !== want) continue;
+    if (row.pastedContents && Object.keys(row.pastedContents).length) continue;
+    if (seen.has(display)) continue;
+    seen.add(display);
+    out.push(display);
+  }
+  return out;
+}
+
+// 常用: four categories built from the usage records — the launcher's own
+// buttons by presses, skills and commands by uses, this project's recent
+// prompts. A skill, command or prompt here is an ordinary fill button, so the
+// press dispatch serves it unchanged. Every non-empty category ends with the
+// button that empties all the records.
+const CLEAR_BUTTON = { label: '清空记录', clearUsed: true };
+const labelOfPrompt = text => (text.length > 24 ? `${clip(text, 23)}…` : text).replace(/\s*\n\s*/g, ' ');
+function usedKind() {
+  const style = KIND_STYLES.find(k => k.key === 'used');
+  const top = (table, n) =>
+    Object.entries(table)
+      .filter(([, r]) => r && typeof r === 'object' && typeof r.n === 'number')
+      .sort((a, b) => b[1].n - a[1].n || (b[1].t || 0) - (a[1].t || 0))
+      .slice(0, n);
+  const byId = new Map((buttons || []).map(b => [buttonId(b), b]));
+  const category = (key, list) => {
+    const items = list.slice(0, 8);
+    return { key, title: key, items: items.length ? assignHotkeys([...items, CLEAR_BUTTON], []) : [] };
+  };
+  const cats = [
+    category('按钮', top(presses, 8).map(([id]) => byId.get(id)).filter(Boolean)),
+    category('SKILL', top(skillCounts, 8).map(([name]) => ({ label: clip(name, 24), slash: name }))),
+    category('命令', top(commandCounts, 8).map(([name]) => ({ label: clip(`/${name}`, 24), slash: name }))),
+  ];
+  if (historyOn && !recentOff) cats.push(category('最近', recent.items.map(text => ({ label: labelOfPrompt(text), prompt: text }))));
+  return { ...style, cats: cats.filter(c => c.items.length) }; // nothing to show, no chip
+}
+
+// Every kind with something to show, in display order.
+function launcherKinds() {
+  return [...launcher.kinds, usedKind()].filter(k => k.cats.some(c => c.items.length));
+}
+
+// The category on screen: the remembered one while it still exists, else the
+// first of its kind, else the first of all.
+function currentView(kinds) {
+  const kind = kinds.find(k => view && k.key === view.kind) || kinds[0];
+  if (!kind) return null;
+  const cat = kind.cats.find(c => view && c.key === view.cat) || kind.cats[0];
+  return { kind, cat };
+}
+
+// A short, stable element-key stem for a button identity (a prompt's is the
+// whole prompt text).
+function shortId(id) {
+  let h = 5381;
+  for (const ch of String(id)) h = ((h << 5) + h + ch.codePointAt(0)) | 0;
+  return (h >>> 0).toString(36);
+}
+
+// Rows one category screen needs: the kind chips, the category chips (when
+// there is a choice — two rows past six), the title, then the buttons — two
+// per row, or one per row when the category shows details. 常用 screens are
+// sized for a full set of eight even before any is read.
+function screenRows(kind, cat) {
+  const count = kind.key === 'used' ? Math.max(cat.items.length, 9) : cat.items.length;
+  const oneLine = cat.items.some(it => it.b.url || Array.isArray(it.b.run));
+  const chipRows = kind.cats.length > 6 ? 2 : 1;
+  return 1 + (kind.cats.length > 1 ? chipRows : 0) + 1 + (oneLine ? count : Math.ceil(count / 2));
+}
+
+// Content height the pane asks for: the tallest category screen, so a taller
+// category is not clipped when the person switches to it (a live pane is only
+// ever retitled, never resized), plus the overview line, a warning line, a
+// command result and a line of slack.
+function launcherRows() {
+  let n = 0;
+  for (const k of launcherKinds()) for (const c of k.cats) n = Math.max(n, screenRows(k, c));
+  return Math.max(6, Math.min(30, n + 4));
 }
 
 export function register(on) {
@@ -1364,6 +1764,41 @@ export function register(on) {
         history = saved.filter(r => r && typeof r.out === 'number').slice(-MAX_POINTS);
       const savedCost = await $.store.get('usage-cost-total');
       if (typeof savedCost === 'number') costAll = savedCost;
+      // The launcher reopens on the category the person left.
+      const v = await $.store.get('launcher-view');
+      if (v && typeof v === 'object' && typeof v.kind === 'string') {
+        view = { kind: v.kind, cat: typeof v.cat === 'string' ? v.cat : '' };
+      }
+      // The usage records behind 常用, and — once — a seed from what Claude
+      // Code already knows, so the category is useful on its first day.
+      const asTable = value => (value && typeof value === 'object' ? value : {});
+      presses = asTable(await $.store.get('launcher-presses'));
+      skillCounts = asTable(await $.store.get('skill-counts'));
+      commandCounts = asTable(await $.store.get('command-counts'));
+      // The seed runs once per machine, not once per session: a record the
+      // person emptied must not come back from Claude Code's own files.
+      countsSeeded = (await $.store.get('counts-seeded')) === true;
+      if (!countsSeeded) {
+        countsSeeded = true;
+        const home = (await $.env.get('USERPROFILE')) || (await $.env.get('HOME'));
+        if (home) {
+          const seed = importCounts(
+            await safe(async () => await $.fs.read(`${home}/.claude/history.jsonl`.replace(/\\/g, '/')), null),
+            await safe(async () => JSON.parse(await $.fs.read(`${home}/.claude.json`.replace(/\\/g, '/'))), null)
+          );
+          // What was counted here already stands; the seed only raises a count.
+          const keep = (mine, theirs) => {
+            for (const [name, rec] of Object.entries(theirs)) {
+              if (!mine[name] || typeof mine[name].n !== 'number' || mine[name].n < rec.n) mine[name] = rec;
+            }
+          };
+          keep(skillCounts, seed.skills);
+          keep(commandCounts, seed.commands);
+          await $.store.set('skill-counts', skillCounts);
+          await $.store.set('command-counts', commandCounts);
+          await $.store.set('counts-seeded', true);
+        }
+      }
     }, null);
     // The pricing table the status line and pricing-updater maintain; without
     // it the cost line just says so (tokens still count).
@@ -1535,22 +1970,43 @@ export function register(on) {
     return { text: msg };
   }).catch(() => {});
 
-  // The launcher's sections as element trees — shared shape by the pane and
-  // the band fallback. The press factory is handed in from the hook that
-  // bound $ (helpers never receive $ nouns); this layer only lays out.
-  // Each section is a CARD: rounded border in the section color, colored
-  // bold header inside, then the buttons — two aligned columns for quick and
-  // prompts (fixed-width cells, wrapping below ~44 cols), one per line for
-  // links and commands with the target shown dim beside the label (bookmark
-  // address / the actual argv). No emoji in button labels: terminals render
-  // them at inconsistent widths and they collide with the text. The finished
-  // command's result line is colored by exit code — green done, red failed.
-  function sectionEls(ui, pressButton, keyPrefix, cols) {
+  // Usage records behind 常用 › SKILL and › 命令. Both are gates: each counts
+  // and passes everything through untouched; the store write is not awaited,
+  // so no command or skill ever waits on it.
+  on('skill.prompt', async ($, e, next) => {
+    noteSkill(e && e.skill, e && e.pluginName);
+    safe(async () => {
+      await $.store.set('skill-counts', skillCounts);
+    }, null);
+    return next(e);
+  });
+  on('command.run', async ($, e, next) => {
+    noteCommand(e && e.command);
+    safe(async () => {
+      await $.store.set('command-counts', commandCounts);
+    }, null);
+    return next(e);
+  }).catch(() => {});
+
+  // The launcher's body for whichever category is on screen — the same shape
+  // in the pane and in the band fallback. pressButton and switchTo are handed
+  // in from the hook that bound $ (helpers never receive $ nouns); this layer
+  // only lays out. One card in the kind's color: a row of kind chips, a row of
+  // category chips, the category's title, then the buttons — two per row in
+  // fixed-width cells (wrapping below ~44 cols), or one per line for links
+  // and commands with the target shown dim beside the label (bookmark
+  // address / the actual argv). A chip is a plain button and the active one
+  // carries its mark in the label, "[快捷]", because a plain button ignores
+  // variant. No emoji in button labels: terminals render them at inconsistent
+  // widths and they collide with the text; they live in the title. The
+  // finished command's result line is colored by exit code.
+  function launcherEls(ui, pressButton, switchTo, keyPrefix, cols, digitChips) {
+    const kinds = launcherKinds();
+    const cur = currentView(kinds);
+    if (!cur) return [];
     let firstBtn = true;
-    // Button keys come from hotkey||label: two same-label buttons without
-    // hotkeys (or a hotkey spelling another button's label) would collide,
-    // and a duplicate key invalidates the whole tree. An ordinal suffix
-    // keeps every key unique no matter what the config hands us.
+    // Element keys must be unique or the engine refuses the whole tree: an
+    // ordinal suffix settles whatever the config hands us.
     const seenKeys = new Set();
     const keyOf = base => {
       let k = base, i = 2;
@@ -1558,82 +2014,137 @@ export function register(on) {
       seenKeys.add(k);
       return k;
     };
-    return sectionModel().map((s, si) => {
-      const kids = [
-        ui.Text({
-          key: `${keyPrefix}-h-${s.key}`,
-          color: s.style.color,
-          bold: true,
-          children: s.style.title,
-        }),
-      ];
-      const buttonEl = b => {
-        const common = {
-          key: keyOf(`ccsl-btn-${b.hotkey || b.label}`),
-          hotkey: b.hotkey,
-          plain: true,
-          onPress: pressButton(b),
-        };
-        if (firstBtn) {
-          firstBtn = false;
-          common.autoFocus = true; // the focus ring starts here once the pane has the keys
-        }
-        const detail = b.url ? displayUrl(b.url) : Array.isArray(b.run) ? displayRun(b.run) : null;
-        return detail
-          ? ui.Button({
-              ...common,
-              children: [
-                b.label,
-                ui.Text({ key: `ccsl-det-${common.key}`, dimColor: true, children: `  ${detail}` }),
-              ],
-            })
-          : ui.Button({ ...common, label: b.label });
-      };
-      if (TWO_COLUMN.has(s.key)) {
-        for (const [ri, row] of pairRows(s.items).entries()) {
-          kids.push(
-            ui.Box({
-              key: `${keyPrefix}-row-${s.key}-${ri}`,
-              flexDirection: 'row',
-              flexWrap: 'wrap',
-              children: row.map((b, i) =>
-                ui.Box({
-                  key: `${keyPrefix}-cell-${s.key}-${ri}-${i}`,
-                  width: 20,
-                  marginRight: i ? 0 : 2,
-                  children: [buttonEl(b)],
-                })
-              ),
-            })
-          );
-        }
-      } else {
-        for (const b of s.items) kids.push(buttonEl(b));
+    const chip = (base, hotkey, label, active, onPress) => {
+      const props = { key: keyOf(base), plain: true, label: active ? `[${label}]` : label, onPress };
+      if (hotkey) props.hotkey = hotkey;
+      if (firstBtn) {
+        firstBtn = false;
+        props.autoFocus = true; // the focus ring starts here once the pane has the keys
       }
-      if (s.key === 'run' && lastRun) {
-        kids.push(
-          ui.Text({
-            key: `${keyPrefix}-lastrun`,
-            color: lastRun.exitCode === 0 ? 'success' : 'error',
-            children: `↳ ${lastRun.label}: exit ${lastRun.exitCode}${lastRun.tail ? ` · ${lastRun.tail}` : ''}`,
+      return ui.Box({ key: keyOf(`${base}-cell`), marginRight: 2, children: [ui.Button(props)] });
+    };
+    const shownKind = cur.kind.key;
+    const body = [
+      ui.Box({
+        key: `${keyPrefix}-kinds`,
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        children: kinds.map(k =>
+          chip(
+            `${keyPrefix}-kind-${k.key}`,
+            k.hotkey,
+            k.title,
+            k.key === shownKind,
+            switchTo(k.key, k.key === shownKind ? cur.cat.key : k.cats[0].key)
+          )
+        ),
+      }),
+    ];
+    if (cur.kind.cats.length > 1) {
+      body.push(
+        ui.Box({
+          key: `${keyPrefix}-cats`,
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          // Digits pick a category — except in the inline form, where a bare
+          // digit typed into an empty composer would answer a band button.
+          children: cur.kind.cats.map((c, i) =>
+            chip(
+              `${keyPrefix}-cat-${c.key}`,
+              digitChips && i < 9 ? String(i + 1) : null,
+              c.title,
+              c.key === cur.cat.key,
+              switchTo(shownKind, c.key)
+            )
+          ),
+        })
+      );
+    }
+    body.push(
+      ui.Text({
+        key: `${keyPrefix}-title`,
+        color: cur.kind.color,
+        bold: true,
+        children: `${cur.kind.mark} ${cur.kind.title} › ${cur.cat.title}`,
+      })
+    );
+    const buttonEl = it => {
+      const props = {
+        key: keyOf(`ccsl-btn-${shortId(it.id)}`),
+        hotkey: it.hotkey,
+        plain: true,
+        onPress: pressButton(it.b),
+      };
+      if (!it.hotkey) delete props.hotkey; // more buttons than letters: none left to give
+      if (firstBtn) {
+        firstBtn = false;
+        props.autoFocus = true; // the focus ring starts here once the pane has the keys
+      }
+      const detail = it.b.url ? displayUrl(it.b.url) : Array.isArray(it.b.run) ? displayRun(it.b.run) : null;
+      return detail
+        ? ui.Button({
+            ...props,
+            children: [
+              it.b.label,
+              ui.Text({ key: `ccsl-det-${props.key}`, dimColor: true, children: `  ${detail}` }),
+            ],
+          })
+        : ui.Button({ ...props, label: it.b.label });
+    };
+    const withDetail = cur.cat.items.some(it => it.b.url || Array.isArray(it.b.run));
+    if (!cur.cat.items.length) {
+      body.push(
+        ui.Text({
+          key: `${keyPrefix}-empty`,
+          dimColor: true,
+          children:
+            shownKind === 'used'
+              ? '还没有记录 — 按过的按钮、用过的 skill 和命令会出现在这里'
+              : '这个分类里还没有按钮',
+        })
+      );
+    } else if (withDetail) {
+      for (const it of cur.cat.items) body.push(buttonEl(it));
+    } else {
+      for (const [ri, row] of pairRows(cur.cat.items).entries()) {
+        body.push(
+          ui.Box({
+            key: `${keyPrefix}-row-${ri}`,
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            children: row.map((it, i) =>
+              ui.Box({
+                key: `${keyPrefix}-cell-${ri}-${i}`,
+                width: 20,
+                marginRight: i ? 0 : 2,
+                children: [buttonEl(it)],
+              })
+            ),
           })
         );
       }
-      // Uniform card width (the body's own width, capped) with content
-      // centered: every card aligns edge to edge and every row sits symmetric
-      // about the pane's axis — ragged auto-width cards read as sloppy.
-      return ui.Box({
-        key: `${keyPrefix}-sec-${s.key}`,
+    }
+    if (lastRun && cur.cat.items.some(it => Array.isArray(it.b.run))) {
+      body.push(
+        ui.Text({
+          key: `${keyPrefix}-lastrun`,
+          color: lastRun.exitCode === 0 ? 'success' : 'error',
+          children: `↳ ${lastRun.label}: exit ${lastRun.exitCode}${lastRun.tail ? ` · ${lastRun.tail}` : ''}`,
+        })
+      );
+    }
+    return [
+      ui.Box({
+        key: `${keyPrefix}-card`,
         borderStyle: 'round',
-        borderColor: s.style.color,
+        borderColor: cur.kind.color,
         flexDirection: 'column',
         alignItems: 'center',
-        width: cols ? Math.min(cols, 48) : undefined,
+        width: cols ? Math.min(cols, 56) : undefined,
         paddingX: 1,
-        marginTop: si ? 1 : 0,
-        children: kids,
-      });
-    });
+        children: body,
+      }),
+    ];
   }
 
   // The launcher pane: every section in one view + hint. Answering (no next)
@@ -1647,6 +2158,33 @@ export function register(on) {
       // $-noun discipline), and every path toasts — silent failures were
       // how dead buttons stayed undiagnosable.
       try {
+        if (b.clearUsed) {
+          // 常用 › 清空记录: forget every record, here and in the store.
+          presses = {};
+          skillCounts = {};
+          commandCounts = {};
+          recent = { at: 0, items: [] };
+          recentOff = true;
+          // 常用 has nothing left to show: leave it, and remember that — a view
+          // left pointing at it would read the history tail right back.
+          const firstKind = launcher.kinds[0];
+          view = firstKind && firstKind.cats[0] ? { kind: firstKind.key, cat: firstKind.cats[0].key } : null;
+          await safe(async () => {
+            for (const key of ['launcher-presses', 'skill-counts', 'command-counts']) await $.store.delete(key);
+            if (view) await $.store.set('launcher-view', view);
+            else await $.store.delete('launcher-view');
+          }, null);
+          await safe(async () => {
+            await $.ui.invalidate('ui.render');
+          }, null);
+          $.ui.toast('ccsl: 已清空常用记录');
+          return;
+        }
+        // One more use of this button (inlined — $ nouns never reach helpers).
+        notePress(b);
+        safe(async () => {
+          await $.store.set('launcher-presses', presses);
+        }, null);
         if (b.url) {
           $.ui.toast(`opening ${b.url}`);
           $.process
@@ -1747,7 +2285,35 @@ export function register(on) {
         );
       }
     }
-    sectionEls(ui, pressButton, 'ccsl-pane', e.props && e.props.bodyColumns).forEach(k => kids.push(k));
+    // 最近 is read only while 常用 is on screen, from the tail of Claude Code's
+    // own history file, at most every 30 s; the text is shown and dropped,
+    // never stored (inlined — $ nouns never reach helpers).
+    if (historyOn && !recentOff && view && view.kind === 'used') {
+      await safe(async () => {
+        if (Date.now() - recent.at < 30000) return;
+        const home = (await $.env.get('USERPROFILE')) || (await $.env.get('HOME'));
+        if (!home) return;
+        recent = { at: Date.now(), items: recent.items };
+        const file = `${home}/.claude/history.jsonl`.replace(/\\/g, '/');
+        const { size } = await $.fs.stat(file);
+        const offset = Math.max(0, size - 256 * 1024);
+        const text = await $.fs.read(file, { offset, length: size - offset });
+        recent = { at: Date.now(), items: parseRecent(text, await $.session.cwd(), 8) };
+      }, null);
+    }
+    // A chip press switches the screen: the state changes and the redraw is
+    // asked for at once; the place is remembered after (inlined — $ nouns
+    // never reach helpers). In the pane, digits pick a category.
+    const switchTo = (kind, cat) => () => {
+      view = { kind, cat };
+      safe(async () => {
+        await $.ui.invalidate('ui.render');
+      }, null);
+      safe(async () => {
+        await $.store.set('launcher-view', view);
+      }, null);
+    };
+    launcherEls(ui, pressButton, switchTo, 'ccsl-pane', e.props && e.props.bodyColumns, true).forEach(k => kids.push(k));
     kids.push(
       ui.Text({
         key: 'ccsl-btns-hint',
@@ -1870,6 +2436,32 @@ export function register(on) {
       // hook's $ (helpers never receive $ nouns).
       const pressButton = b => async () => {
         try {
+          if (b.clearUsed) {
+            // 常用 › 清空记录: forget every record, here and in the store.
+            presses = {};
+            skillCounts = {};
+            commandCounts = {};
+            recent = { at: 0, items: [] };
+            recentOff = true;
+            // 常用 has nothing left to show: leave it, and remember that.
+            const firstKind = launcher.kinds[0];
+            view = firstKind && firstKind.cats[0] ? { kind: firstKind.key, cat: firstKind.cats[0].key } : null;
+            await safe(async () => {
+              for (const key of ['launcher-presses', 'skill-counts', 'command-counts']) await $.store.delete(key);
+              if (view) await $.store.set('launcher-view', view);
+              else await $.store.delete('launcher-view');
+            }, null);
+            await safe(async () => {
+              await $.ui.invalidate('ui.render');
+            }, null);
+            $.ui.toast('ccsl: 已清空常用记录');
+            return;
+          }
+          // One more use of this button (inlined — $ nouns never reach helpers).
+          notePress(b);
+          safe(async () => {
+            await $.store.set('launcher-presses', presses);
+          }, null);
           if (b.url) {
             $.ui.toast(`opening ${b.url}`);
             $.process
@@ -1937,7 +2529,33 @@ export function register(on) {
           $.ui.toast(`ccsl: ${err && err.message}`);
         }
       };
-      sectionEls(ui, pressButton, 'ccsl-inline', e.props && e.props.bodyColumns).forEach(k => kids.push(k));
+      // 最近 is read only while 常用 is on screen (same as the pane; inlined
+      // because this hook's $ is the only one that may be called here).
+      if (historyOn && !recentOff && view && view.kind === 'used') {
+        await safe(async () => {
+          if (Date.now() - recent.at < 30000) return;
+          const home = (await $.env.get('USERPROFILE')) || (await $.env.get('HOME'));
+          if (!home) return;
+          recent = { at: Date.now(), items: recent.items };
+          const file = `${home}/.claude/history.jsonl`.replace(/\\/g, '/');
+          const { size } = await $.fs.stat(file);
+          const offset = Math.max(0, size - 256 * 1024);
+          const text = await $.fs.read(file, { offset, length: size - offset });
+          recent = { at: Date.now(), items: parseRecent(text, await $.session.cwd(), 8) };
+        }, null);
+      }
+      const switchTo = (kind, cat) => () => {
+        view = { kind, cat };
+        safe(async () => {
+          await $.ui.invalidate('ui.render');
+        }, null);
+        safe(async () => {
+          await $.store.set('launcher-view', view);
+        }, null);
+      };
+      // No digit chips here: the inline launcher is the band, and a bare digit
+      // typed into an empty composer answers a band button.
+      launcherEls(ui, pressButton, switchTo, 'ccsl-inline', e.props && e.props.bodyColumns, false).forEach(k => kids.push(k));
       kids.push(ui.Text({ key: 'ccsl-inline-hint', dimColor: true, children: `再按一次 ${(toggle || defaultToggle()).label} 收起` }));
     }
     const band = ui.Box({ key: 'ccsl-band', flexDirection: 'column', children: kids });

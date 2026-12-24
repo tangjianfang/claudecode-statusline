@@ -93,42 +93,32 @@ A Claude Code **mod** shipped alongside the status line. It runs inside Claude C
 `cc-statusline --install` offers to copy it to `~/.claude/skills/cc-statusline-mod/` (loaded at every startup); preview one session with `claude --plugin-dir /path/to/node_modules/@tangjianfang/claudecode-statusline/mod`. Then:
 
 1. Press `m` (or click `CCS`, the accent-colored button at the left of the band) — the launcher opens
-2. Click a button — or press its hotkey once the pane has the keys. Opened from the band it doesn't have them yet (the band holds the keys and focus is only a request); click the pane, or run `/ccsl`, which places it with the keyboard at any width. Commands and links run at once; prompts and mode switches **fill the composer** — review, then Enter. Esc closes
+2. Pick a kind (`q` 快捷 / `w` 提示词 / `e` 常用), a category (`1`–`9`), then a button (its letter) — or just click. Opened from the band the pane has no keys yet (the band holds them and focus is only a request); click the pane, or run `/ccsl`, which places it with the keyboard at any width. Links and commands run at once; prompts and mode switches **fill the composer** — review, then Enter. The launcher reopens on the category you left it on. Esc closes
 
-What you see — every function on screen at once, grouped into colored cards:
+What you see — one category at a time, behind two rows of chips:
 
 ```
-╭─ ⚡ 快捷切换 ────────────────╮
-│ f: 快速模式    p: 权限设置   │
-│ o: 模型选择    k: 压缩上下文 │
-│ u: 用量面板                 │
-╰─────────────────────────────╯
-╭─ ✏ 提示词 ──────────────────╮
-│ n: 继续任务    t: 测试并修复 │
-│ r: 审查改动    l: 修复告警   │
-│ …                           │
-╰─────────────────────────────╯
-╭─ 🔗 链接 ───────────────────╮
-│ a: 仓库  github.com/…       │
-╰─────────────────────────────╯
-╭─ $ 命令 ────────────────────╮
-│ g: git状态  git status -sb  │
-│ ↳ git状态: exit 0           │
-╰─────────────────────────────╯
+╭─────────────────────────────────────────────╮
+│ ▁▂▃▅▃▂▁  295ko · $13.59 · 240req           │
+│ q: [快捷]    w: 提示词    e: 常用            │
+│ 1: [会话]  2: 模型  3: 配置  4: 审查  5: 诊断 │
+│ ⚡ 快捷 › 会话                               │
+│ a: 清空上下文        c: 压缩上下文          │
+│ d: 恢复会话                                 │
+╰─────────────────────────────────────────────╯
 ```
 
-On a terminal too narrow to seat the pane, the same view expands inline in the band instead — same buttons, any width.
+`常用` appears once you have used something. On a terminal too narrow to seat the pane, the same view expands inline in the band instead — same buttons, any width, but the category chips there have no digit hotkeys (a digit typed into an empty prompt would press a band button).
 
 ### What's on it
 
-| Section | Hotkeys | What they do |
+| Kind | Categories | What they do |
 |---|---|---|
-| ⚡ 快捷切换 | `f` `p` `o` `k` `u` | mode switches, filled for Enter: fast mode, permissions dialog, model picker, context compact, usage pane |
-| ✏ 提示词 | `n` `t` `r` `l` `w` `d` `s` `b` `q` `x` | 10 curated engineering prompts, filled for review then Enter (继续任务 / 测试并修复 / 审查改动 / 修复告警 / 重构文件 / 补文档 / 写提交 / 定位bug / 性能分析 / 解释架构) |
-| 🔗 链接 | `a` `i` | bookmarks — alias + dim address, click opens the browser |
-| $ 命令 | `g` `y` `j` `v` | host commands with their argv shown; results appear inline, green on exit 0, red on failure |
+| ⚡ 快捷 | 会话 · 模型 · 配置 · 审查 · 诊断 | 16 mode switches and views, filled for Enter: clear, compact, resume / model, fast, effort / permissions, mcp, plugin / code-review, security-review, diff / the usage pane, context, usage, doctor |
+| ✏ 提示词 | 续接 · 测试 · 审查 · 重构 · 文档 · 提交 · 调试 · 规划 | 30 engineering prompts, filled for review then Enter (继续任务, 测试并修复, 审查改动, 写提交, 定位bug, …) |
+| ★ 常用 | 按钮 · SKILL · 命令 · 最近 | fills itself from what you use: your most-pressed buttons, most-used skills and commands, and this project's recent prompts — all filled for Enter |
 
-A mod can't set permission modes (API limitation) — `p` opens Claude Code's permissions dialog, which is the shortest path.
+A mod can't set permission modes (API limitation) — the 权限设置 quick switch opens Claude Code's permissions dialog, which is the shortest path.
 
 `/ccsl-usage` opens the usage pane: per-request output sparkline, cumulative totals, **cost** (`$X 会话 · $Y 累计` — computed from the same `~/.claude/pricing.json` the status line uses; run `pricing-updater` once to generate it) and the context line `ctx n/<window> (%)` — the session's live figures, the same numbers the status line shows. The totals window is a rolling "last 240 requests" across sessions and includes subagent steps; two concurrent sessions share one history (last writer wins). A toast warns once when the context passes 80% and 90% of that window (`contextWindow` in `~/.claude/ccsl-buttons.json` is only the fallback for Claude Code builds without the live figures; re-arms after a `/compact`). While a turn runs, a dim `· 运行中` marks the band.
 
@@ -147,27 +137,25 @@ A mod can't set permission modes (API limitation) — `p` opens Claude Code's pe
 
 ### Customize
 
-Buttons live in `~/.claude/ccsl-buttons.json` (auto-created with the template above). One button = one action — five types plus two grouping fields:
+Buttons live in `~/.claude/ccsl-buttons.json` (auto-created with the template above). One button = one action — five action types, an optional `category` and an optional `hotkey`:
 
 ```json
 {
   "toggle": { "label": "CCS", "hotkey": "m" },
   "buttons": [
-    { "label": "快速模式", "hotkey": "f", "slash": "fast" },
-    { "label": "预检", "hotkey": "c", "prompt": "Check CI status and summarize failures." },
-    { "label": "仓库", "hotkey": "o", "url": "https://github.com/me/repo" },
-    { "label": "跑构建", "hotkey": "b", "run": ["npm", "run", "build"] },
-    { "label": "面板", "hotkey": "g", "pane": "ccsl-usage" },
-    { "label": "发布", "hotkey": "d", "group": "发布", "run": ["npm", "run", "deploy"] }
+    { "label": "预检", "prompt": "Check CI status and summarize failures.", "category": "测试" },
+    { "label": "发布页", "url": "https://example.com/deploy", "category": "发布" },
+    { "label": "跑构建", "run": ["npm", "run", "build"], "category": "发布", "hotkey": "z" },
+    { "label": "面板", "pane": "ccsl-usage", "category": "诊断" }
   ]
 }
 ```
 
 - `slash` fills `/<command>` (fast, permissions, model, compact…); `prompt` fills the text — Enter sends it, nothing runs unconfirmed; `url`, `run`, `pane` open a bookmark, a host command, or a mod pane at once
-- `group` gives a button its own section; `toggle` restyles the band button (label/hotkey), and `"colors": ["yellow", "cyan", "green"]` inside it draws one colored letter each (a theme key or `#hex`; the pane title and the inline hint follow `label`); `contextWindow` is the fallback token window for the budget alerts when the live window is unavailable (default 200000); `hideBelow` hides the mod entirely below that many columns (default 100 — small terminals are never fought over, `/ccsl` still works); `band: false` removes the band row for command-only use
-- hotkeys: one digit or lowercase letter, live while the launcher holds focus — duplicates are dropped at load with a note
+- `category` names the category of its kind that a button sits in (prompts under 提示词, everything else under 快捷); left out, a button is placed by its action and command. `toggle` restyles the band button (label/hotkey), and `"colors": ["yellow", "cyan", "green"]` inside it draws one colored letter each (a theme key or `#hex`; the pane title and the inline hint follow `label`); `history: false` hides 常用 › 最近 (the mod reads your recent prompts from the tail of Claude Code's own history while 常用 is open, shows them and never stores them; `清空记录` hides them until the next session); `contextWindow` is the fallback token window for the budget alerts when the live window is unavailable (default 200000); `hideBelow` hides the mod entirely below that many columns (default 100 — small terminals are never fought over, `/ccsl` still works); `band: false` removes the band row for command-only use
+- hotkeys: optional. A button's letter only has to be unique inside its category; `q w e m b` and the digits belong to the launcher. A colliding letter is replaced by an automatic one and the pane says so. Hotkeys work while the launcher holds the focus
 
-Edit the file, then `/ccsl-buttons` reloads it (skipped entries and duplicate hotkeys are reported; a broken file keeps the last good config and says why). A file that still byte-matches an old factory template upgrades itself automatically on load — your edits are never overwritten. Note the file is a one-press host-command entry point: treat write access to it accordingly.
+Edit the file, then `/ccsl-buttons` reloads it (skipped entries and reassigned hotkeys are reported; a broken file keeps the last good config and says why). A file that still byte-matches an old factory template upgrades itself automatically on load — your edits are never overwritten. Note the file is a one-press host-command entry point: treat write access to it accordingly.
 
 Remove the mod by deleting `~/.claude/skills/cc-statusline-mod/`. It never runs when `disableAllHooks` is true (that flag also disables custom status lines).
 
