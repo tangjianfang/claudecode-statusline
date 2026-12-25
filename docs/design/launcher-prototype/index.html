@@ -1,0 +1,704 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>cc-statusline 启动器 · Claude Code 界面原型</title>
+<style>
+:root{--u:1;--cw:calc(9px*var(--u));--lh:calc(19px*var(--u));--fs:calc(15px*var(--u));
+  --bg:#121212;--panel:#1a1a1a;--line:#2b2b2b;--txt:#d9d9d9;--mut:#8f8f8f;--acc:#d97757;--acc2:#b1b9f9}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.7 "Segoe UI","Microsoft YaHei UI","Microsoft YaHei",system-ui,sans-serif}
+#app{display:flex;min-height:100vh}
+nav{position:sticky;top:0;flex:none;width:262px;height:100vh;overflow:auto;padding:18px 14px 28px;border-right:1px solid var(--line);background:var(--panel)}
+nav h1{font-size:15px;margin:0 0 2px}
+nav .sub{color:var(--mut);font-size:12px;margin-bottom:16px}
+nav .grp{font-size:11px;letter-spacing:.08em;color:var(--mut);margin:16px 0 4px;text-transform:uppercase}
+nav button.scr{display:flex;gap:8px;width:100%;text-align:left;background:none;border:0;color:var(--txt);font:inherit;font-size:13px;padding:5px 8px;border-radius:6px;cursor:pointer}
+nav button.scr:hover{background:#242424}
+nav button.scr.on{background:#2a2a33;color:#fff}
+nav button.scr .n{color:var(--mut);font-variant-numeric:tabular-nums}
+nav button.scr.on .n{color:var(--acc2)}
+.opt{margin:6px 0 10px}
+.opt .lab{font-size:12px;color:var(--mut);margin-bottom:3px}
+.seg{display:flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg button{flex:1;background:none;border:0;color:var(--mut);font:inherit;font-size:12px;padding:4px 6px;cursor:pointer}
+.seg button.on{background:#2f2f3a;color:#fff}
+main{flex:1;min-width:0;padding:26px 34px 80px}
+.hd h2{font-size:21px;margin:0 0 4px;font-weight:600}
+.hd .sum{color:#b9b9b9;margin:0 0 18px;max-width:78ch}
+.stage{display:flex;flex-wrap:wrap;gap:22px;align-items:flex-start;margin-bottom:8px}
+.item{max-width:100%}
+.cap{font-size:12.5px;color:var(--mut);margin:0 0 6px 2px}
+.cap b{color:var(--txt);font-weight:600}
+.termwrap{position:relative;display:inline-block;max-width:100%;overflow:auto;padding:2px}
+.term{display:inline-block;background:#262626;padding:12px 14px;border-radius:8px;border:1px solid #363636;
+  font-family:"Cascadia Mono",Consolas,"Sarasa Mono SC","Noto Sans Mono CJK SC","Microsoft YaHei",monospace;
+  font-size:var(--fs);line-height:var(--lh);white-space:pre;user-select:none}
+.tr{height:var(--lh)}
+.c{display:inline-block;height:var(--lh);line-height:var(--lh);vertical-align:top;white-space:pre;overflow:visible}
+.w1{width:var(--cw)}
+.w2{width:calc(2*var(--cw));text-align:center}
+.sp{display:inline-block;height:var(--lh);vertical-align:top}
+.em{font-size:.84em;font-family:"Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",monospace}
+.mk{position:absolute;display:none;width:17px;height:17px;border-radius:50%;background:var(--acc2);color:#141414;
+  font:700 11px/17px "Segoe UI",sans-serif;text-align:center;transform:translateY(1px)}
+body.marks .mk{display:block}
+.kbd{margin:2px 0 22px;font-size:12.5px;color:var(--mut)}
+.kbd kbd{font:12px Consolas,monospace;background:#262626;border:1px solid #3a3a3a;border-bottom-width:2px;border-radius:4px;padding:0 5px;color:#d9d9d9}
+.notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:18px;margin-top:20px;max-width:1180px}
+.note{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 18px}
+.note h3{font-size:13px;margin:0 0 8px;letter-spacing:.04em}
+.note h3.ch{color:var(--acc2)} .note h3.api{color:#7fc9a4} .note h3.todo{color:#e2c04c}
+.note ul{margin:0;padding-left:18px;font-size:13px;color:#c4c4c4}
+.note li{margin:5px 0}
+code{font:12.5px Consolas,"Cascadia Mono",monospace;background:#262626;border-radius:4px;padding:1px 5px;color:#e6e6e6;white-space:nowrap}
+.tk{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px;max-width:1180px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 18px}
+.card h3{font-size:13px;margin:0 0 10px}
+.sw{display:grid;grid-template-columns:30px 72px 78px 1fr;align-items:center;font-size:13px;margin:4px 0;column-gap:10px;white-space:nowrap}
+.sw i{width:30px;height:18px;border-radius:4px;border:1px solid #444}
+.sw span:nth-child(2){font-weight:600}
+.sw span:nth-child(3){font-family:Consolas,monospace;color:var(--mut)}
+.sw span:nth-child(4){color:var(--mut);white-space:normal;line-height:1.45;font-size:12.5px}
+table{border-collapse:collapse;font-size:13px;width:100%}
+th,td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mut);font-weight:600}
+th:first-child,td:first-child{white-space:nowrap;padding-left:0}
+td code{white-space:pre-wrap}
+.legend{flex-basis:100%;font-size:12.5px;color:var(--mut);margin-top:4px;padding-left:2px}
+.legend b{display:inline-block;width:17px;height:17px;border-radius:50%;background:var(--acc2);color:#141414;font:700 11px/17px "Segoe UI",sans-serif;text-align:center;margin:0 5px 0 12px}
+.legend b:first-child{margin-left:0}
+body.export nav{display:none}
+body.export main{padding:18px}
+body.export .hd,body.export .notes,body.export .kbd{display:none}
+body.export .stage{margin:0}
+</style>
+</head>
+<body class="marks">
+<div id="app">
+<nav>
+  <h1>cc-statusline 启动器</h1>
+  <div class="sub">Claude Code 界面原型 · mod 3.8.1 → 提案</div>
+  <div id="scrlist"></div>
+  <div class="grp">布局选项</div>
+  <div class="opt"><div class="lab">卡片头部</div><div class="seg" id="oStyle">
+    <button data-v="A">标题在内</button><button data-v="B">标题嵌边框</button></div></div>
+  <div class="opt"><div class="lab">卡片间距</div><div class="seg" id="oGap">
+    <button data-v="1">1 行</button><button data-v="0">0 行</button></div></div>
+  <div class="opt"><div class="lab">标注编号</div><div class="seg" id="oMarks">
+    <button data-v="1">显示</button><button data-v="0">隐藏</button></div></div>
+  <div class="opt"><div class="lab">缩放</div><div class="seg" id="oScale">
+    <button data-v="0.85">85%</button><button data-v="1">100%</button><button data-v="1.15">115%</button></div></div>
+</nav>
+<main><div class="hd"><h2 id="ttl"></h2><p class="sum" id="sum"></p></div>
+<div class="stage" id="stage"></div>
+<div class="kbd" id="kbd"></div>
+<div class="notes" id="notes"></div>
+<div class="tk" id="tokens" hidden></div>
+</main>
+</div>
+<style id="dyn"></style>
+<script>
+'use strict';
+/* ================= 1. 字符格：按终端单元格计宽 ================= */
+const ZW=new Set([0x200b,0x200c,0x200d,0x2060,0xfeff]);
+const WIDE=[[0x1100,0x115f],[0x231a,0x231b],[0x23e9,0x23ec],[0x23f0,0x23f0],[0x23f3,0x23f3],[0x25fd,0x25fe],
+[0x2614,0x2615],[0x2648,0x2653],[0x267f,0x267f],[0x2693,0x2693],[0x26a1,0x26a1],[0x26aa,0x26ab],[0x26bd,0x26be],
+[0x26c4,0x26c5],[0x26ce,0x26ce],[0x26d4,0x26d4],[0x26ea,0x26ea],[0x26f2,0x26f3],[0x26f5,0x26f5],[0x26fa,0x26fa],
+[0x26fd,0x26fd],[0x2705,0x2705],[0x270a,0x270b],[0x2728,0x2728],[0x274c,0x274c],[0x2b1b,0x2b1c],[0x2b50,0x2b50],
+[0x2b55,0x2b55],[0x2e80,0x303e],[0x3041,0x33ff],[0x3400,0x4dbf],[0x4e00,0x9fff],[0xa000,0xa4cf],[0xac00,0xd7a3],
+[0xf900,0xfaff],[0xfe10,0xfe19],[0xfe30,0xfe6f],[0xff00,0xff60],[0xffe0,0xffe6],[0x1f004,0x1f004],
+[0x1f0cf,0x1f0cf],[0x1f18e,0x1f18e],[0x1f191,0x1f19a],[0x1f200,0x1f320],[0x1f32d,0x1f335],[0x1f337,0x1f37c],
+[0x1f37e,0x1f393],[0x1f3a0,0x1f3ca],[0x1f3cf,0x1f3d3],[0x1f3e0,0x1f3f0],[0x1f3f4,0x1f3f4],[0x1f3f8,0x1f43e],
+[0x1f440,0x1f440],[0x1f442,0x1f4fc],[0x1f4ff,0x1f53d],[0x1f54b,0x1f54e],[0x1f550,0x1f567],[0x1f57a,0x1f57a],
+[0x1f595,0x1f596],[0x1f5a4,0x1f5a4],[0x1f5fb,0x1f64f],[0x1f680,0x1f6c5],[0x1f6cc,0x1f6cc],[0x1f6d0,0x1f6d2],
+[0x1f6d5,0x1f6d7],[0x1f6dc,0x1f6df],[0x1f6eb,0x1f6ec],[0x1f6f4,0x1f6fc],[0x1f7e0,0x1f7eb],[0x1f7f0,0x1f7f0],
+[0x1f90c,0x1f93a],[0x1f93c,0x1f945],[0x1f947,0x1f9ff],[0x1fa70,0x1faff],[0x20000,0x3fffd]];
+const isWide=cp=>{for(let i=0;i<WIDE.length;i++){if(cp>=WIDE[i][0]&&cp<=WIDE[i][1])return true}return false};
+function* cells(s){
+  const cps=Array.from(s,c=>c.codePointAt(0));let cur=null;
+  for(let i=0;i<cps.length;i++){const cp=cps[i];
+    if(ZW.has(cp)){if(cur)cur.ch+=String.fromCodePoint(cp);continue}
+    if(cp===0xfe0f){if(cur){cur.ch+='\ufe0f';cur.w=2}continue}
+    if(cp===0xfe0e){if(cur){cur.ch+='\ufe0e'}continue}
+    if(cur)yield cur;
+    cur={ch:String.fromCodePoint(cp),w:isWide(cp)?2:1};}
+  if(cur)yield cur;
+}
+const PICT=/\p{Extended_Pictographic}/u;
+function sw(s){let n=0;for(const c of cells(s))n+=c.w;return n}
+const sp=n=>[' '.repeat(Math.max(0,n)),null];
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function segsW(segs){return segs.reduce((n,s)=>n+sw(s[0]),0)}
+function clipSegs(segs,n){ // 裁到 n 格；被裁时补 …
+  const all=[];for(const [text,st] of segs)for(const c of cells(text))all.push({ch:c.ch,w:c.w,st});
+  let w=0,i=0;for(;i<all.length;i++){if(w+all[i].w>n)break;w+=all[i].w}
+  if(i===all.length)return {segs,cut:false};
+  while(i>0&&w+1>n){i--;w-=all[i].w}
+  const out=[];let cur=null;
+  for(let j=0;j<i;j++){const c=all[j];if(cur&&cur[1]===c.st)cur[0]+=c.ch;else{cur=[c.ch,c.st];out.push(cur)}}
+  out.push(['…',i>0?all[i-1].st:null]);
+  return {segs:out,cut:true};
+}
+function clipText(s,n){return clipSegs([[s,null]],n).segs.map(x=>x[0]).join('')}
+
+/* ================= 2. 配色（真机取色：Claude Code 暗色主题） ================= */
+const P={fg:'#cccccc',dim:'#999999',key:'#b1b9f9',yellow:'#f5d90a',cyan:'#05a2c2',blue:'#3e63dd',green:'#46a758',
+  gray:'#8b8d98',red:'#ff4f4f',accent:'#d97757',border:'#333333',bg:'#262626'};
+const st={fg:{fg:P.fg},dim:{fg:P.dim},key:{fg:P.key},keyDim:{fg:P.dim},keyFocus:{fg:P.bg,bg:P.key},labFocus:{fg:P.fg,ul:1},
+  yellow:{fg:P.yellow},cyan:{fg:P.cyan},blue:{fg:P.blue},green:{fg:P.green},gray:{fg:P.gray},red:{fg:P.red},accent:{fg:P.accent},
+  yellowB:{fg:P.yellow,b:1},cyanB:{fg:P.cyan,b:1},blueB:{fg:P.blue,b:1},greenB:{fg:P.green,b:1},grayB:{fg:P.gray,b:1},accentB:{fg:P.accent,b:1},
+  border:{fg:P.border},accInv:{fg:P.bg,bg:P.accent,b:1}};
+const styleReg=new Map();
+function styleClass(s){if(!s)return '';const k=JSON.stringify(s);if(styleReg.has(k))return styleReg.get(k);
+  const c='s'+styleReg.size;let css='.'+c+'{';if(s.fg)css+='color:'+s.fg+';';if(s.bg)css+='background:'+s.bg+';';
+  if(s.b)css+='font-weight:700;';if(s.ul)css+='text-decoration:underline;text-underline-offset:3px;';css+='}';
+  document.getElementById('dyn').textContent+=css;styleReg.set(k,c);return c}
+
+/* ================= 3. 终端画布 ================= */
+const SKIP={skip:1};
+class Term{
+  constructor(cols,rows){this.cols=cols;this.rows=rows;this.g=[];for(let y=0;y<rows;y++)this.g.push(new Array(cols).fill(null));this.marks=[]}
+  put(y,x,segs){if(y<0||y>=this.rows)return x;
+    for(const [text,s] of segs)for(const c of cells(text)){
+      if(c.w===2){if(x+1>=this.cols)return x;this.g[y][x]={ch:c.ch,w:2,st:s};this.g[y][x+1]=SKIP;x+=2}
+      else{if(x>=this.cols)return x;this.g[y][x]={ch:c.ch,w:1,st:s};x++}}
+    return x}
+  text(y,x,s,st){return this.put(y,x,[[s,st]])}
+  pad(y,x,until){for(let i=x;i<until&&i<this.cols;i++)if(!this.g[y][i])this.g[y][i]={ch:' ',w:1,st:null}}
+  mark(y,x,n){this.marks.push({y,x,n})}
+  dom(){const el=document.createElement('div');el.className='term';
+    for(let y=0;y<this.rows;y++){const r=document.createElement('div');r.className='tr';let x=0;const row=this.g[y];
+      while(x<this.cols){const c=row[x];
+        if(!c||c===SKIP){let n=0;while(x<this.cols&&(!row[x]||row[x]===SKIP)){n++;x++}
+          const s=document.createElement('span');s.className='sp';s.style.width='calc('+n+' * var(--cw))';r.appendChild(s);continue}
+        const s=document.createElement('span');s.className='c '+(c.w===2?'w2':'w1')+' '+styleClass(c.st)+(c.w===2&&PICT.test(c.ch)?' em':'');
+        s.textContent=c.ch;r.appendChild(s);x+=c.w}
+      el.appendChild(r)}
+    return el}
+}
+
+/* ================= 4. 数据 ================= */
+const SECTIONS=[
+ {key:'quick',title:'⚡ 快捷切换',color:'yellow',two:true,items:[{h:'f',label:'快速模式'},{h:'p',label:'权限设置'},{h:'o',label:'模型选择'},{h:'k',label:'压缩上下文'},{h:'u',label:'用量面板'}]},
+ {key:'prompt',title:'✏️ 提示词',color:'cyan',two:true,items:[{h:'n',label:'继续任务'},{h:'t',label:'测试并修复'},{h:'r',label:'审查改动'},{h:'l',label:'修复告警'},{h:'w',label:'重构文件'},{h:'d',label:'补文档'},{h:'s',label:'写提交'},{h:'b',label:'定位bug'},{h:'q',label:'性能分析'},{h:'x',label:'解释架构'}]},
+ {key:'url',title:'🔗 链接',color:'blue',kind:'url',items:[{h:'a',label:'仓库',url:'https://github.com/tangjianfang/claudecode-statusline'},{h:'i',label:'议题',url:'https://github.com/tangjianfang/claudecode-statusline/issues'}]},
+ {key:'run',title:'$ 命令',color:'green',kind:'run',items:[{h:'g',label:'git状态',argv:'git status -sb'},{h:'y',label:'同步拉取',argv:'git pull --ff-only'},{h:'j',label:'最近提交',argv:'git log --oneline -5'},{h:'v',label:'构建示例',argv:'npm run build'}]},
+ {key:'misc',title:'◆ misc',color:'gray',kind:'run',items:[{h:'z',label:'其他命令',argv:'node --version'}]}];
+const LEGACY_TITLE={quick:'⚡ 快捷切换',prompt:'✏ 提示词',url:'🔗 链接',run:'$ 命令',misc:'◆ misc'};
+const SLASH={f:'/fast',p:'/permissions',o:'/model',k:'/compact'};
+const PROMPTS={n:'继续上次中断的任务：先回顾我们最近在做什么，然后接着完成。',t:'运行完整测试套件；若有失败：定位根因后修复，再跑一遍直到全绿。总结改了什么。',
+ r:'审查当前 git diff：找正确性 bug、边界情况和安全隐患，按严重程度列出，先不改代码。',l:'运行 lint 和类型检查，修复所有告警，不改变行为。',w:'重构当前文件：提高可读性、消除重复，不改变任何行为；改完运行测试验证。',
+ d:'为刚才的改动更新文档：面向新用户，简明，附使用示例。',s:'把当前改动写成一条 conventional commit 并提交（不要推送），提交信息说明为什么这样改。',b:'根据我贴的错误信息系统性定位根因：先复现、再缩小范围；修复前先说明根因。',q:'找出当前最热路径的性能瓶颈：先测量再优化，给出前后对比数据。',x:'解释这个仓库：模块划分、关键数据流、要改某类东西该去哪里，面向新人。'};
+const RUN=[{h:'g',label:'git状态'},{h:'y',label:'同步拉取'},{h:'j',label:'最近提交'},{h:'v',label:'构建示例'},{h:'z',label:'其他命令'}];
+const SPARKVALS=[1834,640,2410,980,2156,720,1520,890,3100,1240,660,1980,2400,1100,480,1620,880,2760,1340,520,2050,960,3300,1480,700,1180,2540,820,390,1760,1220,560,2210,1040,690,2870,1350,460,1940,870,2420,1110,530,1680,990,3120,1420,610,2090,780,1260,2610,940,420,1830,1150,670,2330,1010];
+const BARS='▁▂▃▄▅▆▇█';
+function spark(vals,n){const v=vals.slice(-n);const max=Math.max(...v,1);return v.map(x=>BARS[Math.min(7,Math.floor(x/max*8))]).join('')}
+const fmt=n=>n>=995e3?(n/1e6).toFixed(1)+'M':n>=1e3?Math.round(n/1e3)+'k':String(n);
+const CIRC='①②③④⑤⑥⑦⑧⑨';
+
+/* ================= 5. 启动器布局（提案：将来照此改 sectionEls） ================= */
+function btn(it,o){o=o||{};
+  const k=o.focus?st.keyFocus:o.dim?st.keyDim:st.key,l=o.focus?st.labFocus:o.dim?st.dim:st.fg;
+  return [[it.h+':',k],[' ',null],[it.label,l]]}
+function bare(u){return u.replace(/^https?:\/\//,'')}
+function dispAddr(u,prev){ // 链接地址：与同组前一条比较，只显示差异
+  const b=bare(u);
+  for(const p of prev)if(b.length>p.length&&b.startsWith(p))return '…'+b.slice(p.length);
+  return b}
+function addrFit(a,cap){ // 放不下：host/…/末段；再不行头部裁剪
+  if(sw(a)<=cap)return a;
+  const i=a.indexOf('/');const last=a.slice(a.lastIndexOf('/')+1);
+  if(i>0){const s=a.slice(0,i)+'/…/'+last;if(sw(s)<=cap&&last!==a)return s}
+  return clipText(a,cap)}
+function sectionRows(sec,inner,s){
+  const g=inner>=40?(inner-40>>1):0,rows=[],lw=Math.max(3,...sec.items.map(it=>3+sw(it.label)));
+  const state=it=>({focus:s.keys&&s.focus===it.h,dim:!!(s.running&&s.running.h===it.h)});
+  if(sec.two){
+    if(inner>=40)for(let i=0;i<sec.items.length;i+=2){const row=[sp(g)];
+      for(let j=0;j<2&&sec.items[i+j];j++){const it=sec.items[i+j],b=btn(it,state(it));let w=segsW(b);
+        if(it.h==='k'&&s.ctx>=80){b.push([' '+s.ctx+'%',s.ctx>=90?st.red:st.yellow]);w+=sw(' '+s.ctx+'%')}
+        row.push(...b,sp(20-w))}
+      rows.push(row)}
+    else for(const it of sec.items)rows.push([sp(g),...btn(it,state(it))]);
+    return rows}
+  const seen=[];
+  for(const it of sec.items){
+    const b=btn(it,state(it)),head=[sp(g),...b,sp(lw-segsW(b)),sp(2)];
+    if(sec.kind==='url'){
+      const full=bare(it.url),a=dispAddr(it.url,seen),cap=inner-g-lw-2;
+      if(cap>=14){rows.push([...head,[addrFit(a,cap),st.dim]])}
+      else{rows.push([sp(g),...b]);rows.push([sp(g+3),[clipText(a,inner-g-3),st.dim]])}
+      seen.push(full);
+    }else{
+      const row=[...head,[it.argv,st.dim]];
+      if(s.running&&s.running.h===it.h)row.push(['  · 运行中',st.yellow]);
+      rows.push(row)}
+  }
+  if(sec.key==='run'&&s.lastRun){const r=s.lastRun,c=r.failed?st.red:st.green;
+    rows.push([sp(g),['  └ '+r.label+' · exit '+r.exit+' · '+r.secs+'s',c]]);
+    for(const [txt,s2] of r.lines)rows.push([sp(g),['      '+clipText(txt,inner-g-6),s2]])}
+  return rows}
+function titleSegs(sec){const cs=[...cells(sec.title)],first=cs[0],col=st[sec.color+'B'];
+  if(first.w===2&&PICT.test(first.ch))return [[first.ch,st[sec.color]],...cs.slice(1).map(c=>[c.ch,c.ch===' '?null:col])];
+  return [[sec.title,col]]}
+function buildModel(s,o,cols){
+  const two=SECTIONS.filter(x=>x.two),one=SECTIONS.filter(x=>!x.two);
+  const nCols=(cols>=98&&two.length&&one.length)?2:1;
+  const cardW=nCols===1?clamp(cols,24,56):clamp((cols-2)>>1,36,56),inner=cardW-4,head=o.style==='A'?1:0;
+  const mk=sec=>({sec,rows:sectionRows(sec,inner,s).map(r=>clipSegs(r,inner).segs)});
+  const columns=nCols===1?[SECTIONS.map(mk)]:[two.map(mk),one.map(mk)];
+  const colH=c=>c.reduce((a,x)=>a+2+head+x.rows.length,0)+o.gap*(c.length-1);
+  const blockH=Math.max(...columns.map(colH)),blockW=nCols*cardW+(nCols-1)*2;
+  return {cols,cardW,inner,nCols,columns,blockH,blockW,head,h:1+blockH+1}}
+function overviewSegs(width,s){
+  const nums='out '+fmt(s.out)+' · $'+s.cost+' · '+s.n+'req';
+  if(!s.n)return [['＊',st.accent],['  暂无用量 · 发送一条消息后显示',st.dim]];
+  const bars=spark(SPARKVALS,clamp(width-5-sw(nums),6,60));
+  return [['＊',st.accent],[' ',null],[bars,st.cyan],[' '.repeat(Math.max(0,width-3-sw(bars)-sw(nums))),null],[nums,st.dim]]}
+function footerSegs(width,o,s){
+  if(o.inline)return [['再按 ',st.dim],['＊',st.accent],[' 收起',st.dim]];
+  if(!s.keys){const r=[['⚠ 面板暂无键盘',st.yellow],[' · 点击或 ctrl+x tab 后可用热键 · Esc 关闭',st.dim]];return clipSegs(r,width).segs}
+  const full='编辑 ccsl-buttons.json · /ccsl-buttons 重载 · Esc 关闭';
+  return [[sw(full)<=width?full:'Esc 关闭 · /ccsl-buttons 重载',st.dim]]}
+function drawCard(t,x,y,w,sec,rows,o){
+  const col=st[sec.color],inner=w-2;
+  if(o.style==='B'){const tw=sw(sec.title),free=inner-tw;
+    if(free>=2){const l=free>>1;t.put(y,x,[['╭',col],['─'.repeat(l),col],...titleSegs(sec),['─'.repeat(free-l),col],['╮',col]])}
+    else t.text(y,x,'╭'+'─'.repeat(inner)+'╮',col);
+  }else t.text(y,x,'╭'+'─'.repeat(inner)+'╮',col);
+  let yy=y+1;
+  if(o.style==='A'){const tw=sw(sec.title),l=(inner-tw)>>1;
+    t.text(yy,x,'│',col);t.put(yy,x+1,[sp(l),...titleSegs(sec)]);t.pad(yy,x+1,x+w-1);t.text(yy,x+w-1,'│',col);yy++}
+  for(const row of rows){t.text(yy,x,'│',col);const ex=t.put(yy,x+1,row);t.pad(yy,ex,x+w-1);t.text(yy,x+w-1,'│',col);yy++}
+  t.text(yy,x,'╰'+'─'.repeat(inner)+'╯',col);
+  return yy-y+1}
+function drawModel(t,x,y,m,o,s){
+  const left=x+((m.cols-m.blockW)>>1),pos={left,ov:y,foot:y+m.h-1,cards:{}};
+  t.put(y,left,overviewSegs(m.blockW,s));
+  m.columns.forEach((col,ci)=>{let cx=left+ci*(m.cardW+2),cy=y+1;
+    col.forEach((c,i)=>{if(i)cy+=o.gap;pos.cards[c.sec.key]={x:cx,y:cy};cy+=drawCard(t,cx,cy,m.cardW,c.sec,c.rows,o)})});
+  t.put(pos.foot,left,footerSegs(m.blockW,o,s));
+  return pos}
+
+/* ================= 6. 现状复刻（对照用） ================= */
+function legacyPane(t,x,y){
+  const y0=y,W=48,inner=44;
+  const b=(it,focus)=>[[it.h+':',focus?st.keyFocus:st.key],[' ',null],[it.label,focus?st.labFocus:st.fg]];
+  const card=(key,rows)=>{const col=st[SECTIONS.find(s=>s.key===key).color],title=LEGACY_TITLE[key];
+    t.text(y,x,'╭'+'─'.repeat(W-2)+'╮',col);y++;
+    let segs,engW;
+    if(key==='prompt'){segs=[['✏',st.cyanB],['提示词',st.cyanB]];engW=8}else{segs=[[title,st[key==='url'?'blueB':key==='run'?'greenB':key==='misc'?'grayB':key==='yellowB']]];engW=sw(title)}
+    const l=(inner-engW)>>1;
+    t.text(y,x,'│',col);t.put(y,x+1,[sp(l),...segs]);t.pad(y,x+1,x+W-1);t.text(y,x+W-1,'│',col);y++;
+    for(const row of rows){t.text(y,x,'│',col);t.put(y,x+1,row);t.pad(y,x+1,x+W-1);t.text(y,x+W-1,'│',col);y++}
+    t.text(y,x,'╰'+'─'.repeat(W-2)+'╯',col);y++};
+  t.put(y,x,[[spark(SPARKVALS,40),st.dim],['  ',null],['295ko · $13.59 · 240req',st.dim]]);y++;
+  const q=SECTIONS[0].items;
+  card('quick',[[...b(q[0],1),sp(11),...b(q[1])],[...b(q[2]),sp(11),...b(q[3])],[sp(12),...b(q[4])]]);y++;
+  const p=SECTIONS[1].items,pr=[];
+  for(let i=0;i<10;i+=2){const r=[...b(p[i])];r.push(sp(22-segsW(r)),...b(p[i+1]));pr.push(r)}
+  card('prompt',pr);y++;
+  card('url',SECTIONS[2].items.flatMap(it=>[[...b(it)],[[clipText(bare(it.url),42),st.dim]]]));y++;
+  card('run',SECTIONS[3].items.map(it=>[...b(it),['  '+it.argv,st.dim]]));y++;
+  card('misc',[[...b(SECTIONS[4].items[0]),['  node --version',st.dim]]]);
+  t.put(y,x,[['编辑 ~/.claude/ccsl-buttons.json · /ccsl-buttons重载 · Esc 关闭',st.dim]]);y++;
+  return y-y0}
+
+/* ================= 7. Claude Code 画面（引擎 / cc-statusline 绘制，仅作上下文） ================= */
+const TR=[[['● ',st.mut||st.dim],['帮我设计一套当前插件在 Claude Code 的界面显示原型图',st.fg]],
+ [['● ',st.dim],['先读渲染代码和评审记录，确认 mods UI API 的能力边界，再出原型。',st.fg]],
+ [['  Read  ',st.dim],['mod/hooks/register.mjs（1833 行）',st.dim]],
+ [['  Bash  ',st.dim],['claude plugin validate mod',st.dim]],
+ [['● ',st.dim],['卡片的对齐在引擎里是按单元格算的，原型也要按单元格画。',st.fg]]];
+const ST1=[['[GLM 5.3]',st.cyan],[' 📁 CCStatusLine ',st.fg],['🌿 main',st.green],[' ',null],['"启动器原型设计"',st.dim],[' ',null],['ctx:31%/1M',st.green]];
+const ST2=[['TPS:62.4',st.yellow],[' ',null],['out:2.2k',st.dim],[' ',null],['cache:108k',st.green],[' ',null],['Σ↓9.8k ↑8.0k',st.cyan],[' ',null],['+142',st.green],['/-38',st.red],[' ',null],['~cost:$0.84',st.yellow],[' ',null],['dur:12m 34s',st.dim],[' ',null],['pc:93%(5m)',st.green],[' ',null],['5h:42% (1h31m)',st.green],[' ',null],['7d:17%',st.green],[' ',null],['eff:xhigh',st.dim],[' ',null],['v2.1.346',st.dim],[' ',null],['ccsl3.8.1',st.dim]];
+function drawBand(t,y,s){s=s||{};
+  if(s.noBand)return;
+  const a=s.bandFocus?st.accInv:st.accent,segs=[['[',a],[' ',null],['＊',a],[' ',null],[']',a]];
+  if(s.working)segs.push([' · 运行中',st.dim]);
+  if(s.open)segs.push(['  启动器已展开 · Esc 收起',st.dim]);
+  t.put(y,1,segs)}
+function drawComposer(t,y,W,fill){
+  const b=st.border;t.text(y,1,'╭'+'─'.repeat(W-5)+'╮',b);
+  if(fill==null)t.put(y+1,1,[['│',b],[' > ',st.dim],['│',b],['  Try "write a poem"',st.dim]]);
+  else{t.put(y+1,1,[['│',b],[' > ',st.fg],['│',b],[' ',null],...clipSegs(fill,W-10).segs])}
+  t.pad(y+1,1,W-3);t.put(y+1,W-3,[['│',b]]);
+  t.text(y+2,1,'╰'+'─'.repeat(W-5)+'╯',b);
+  return y+3}
+function drawStatus(t,y,W){ // 状态栏太长时从右往右丢字段（真机是换行，这里保持单行当上下文）
+  t.put(y,1,ST1);
+  const segs=[];let w=1;
+  for(let i=0;i<ST2.length;i+=2){const add=sw(ST2[i][0])+sw(ST2[i+1][0]);if(w+add>W-1)break;segs.push(ST2[i],ST2[i+1]);w+=add}
+  t.put(y+1,1,segs)}
+function drawUsage(t,x,y,cols,s){
+  const w=clamp(cols,36,56),inner=w-4,left=x+((cols-w)>>1),col=st.cyan;
+  t.text(y,left,'╭'+'─'.repeat(w-2)+'╮',col);y++;
+  const row=segs=>{t.text(y,left,'│',col);const ex=t.put(y,left+1,segs);t.pad(y,ex,left+w-1);t.text(y,left+w-1,'│',col);y++};
+  const tw=sw('▤ 用量');row([sp((inner-tw)>>1),['▤',st.cyanB],[' ',null],['用量',st.cyanB]]);
+  row([[spark(SPARKVALS,Math.min(60,inner)),st.cyan]]);
+  row([sp(2),['out/req · 最近 60 次请求',st.dim]]);
+  row([]);
+  const met=(l,v)=>[[l.padEnd(7,' '),st.dim],[v.padEnd(5,' '),st.fg]];
+  row([sp(2),...met('out','295k'),...met('in','1.2M'),...met('cacheR','38M'),...met('cacheW','240k')]);
+  row([sp(2),['cost   ',st.dim],['$13.59',st.yellow],['  最近 240 次 · ',st.dim],['$546.44',st.yellow],[' 累计',st.dim]]);
+  row([]);
+  const pct=s.ctx,fill=Math.round(20*pct/100),bar='█'.repeat(fill)+'░'.repeat(20-fill),bc=pct>=90?st.red:pct>=80?st.yellow:st.green;
+  row([sp(2),['ctx    ',st.dim],[bar,bc],['  ',null],['105k/200k · '+pct+'%',bc]]);
+  t.text(y,left,'╰'+'─'.repeat(w-2)+'╯',col);y++;
+  t.put(y,left,[[ 'b:',s.keys?st.keyFocus:st.key],[' ',null],['← 返回启动器',s.keys?st.labFocus:st.fg],['      Esc 关闭 · /ccsl-usage 重开',st.dim]]);
+  return 11}
+function frame(W,s,o){
+  o=Object.assign({style:OPT.style,gap:OPT.gap},o||{});s=Object.assign({out:295000,cost:'13.59',n:240,ctx:31},s);
+  const cols=W-4,open=s.open&&!s.usage,m=open?buildModel(s,o,cols):null,trans=open||s.usage?3:5;
+  const note=s.cfgNote||s.fillNote;
+  const H=trans+(m?m.h:0)+(s.usage?11:0)+(note?1:0)+(s.toast?1:0)+1+3+1+2;
+  const t=new Term(W,H);let y=0,pos=null;
+  for(let i=0;i<trans;i++){t.put(y,1,TR[i]);y++}
+  if(note){t.put(y,2,[['⚠ ',s.fillNote?st.red:st.red],[clipText(note,cols-4),st.red]]);y++}
+  if(m){pos=drawModel(t,2,y,m,o,s);y+=m.h}
+  if(s.usage){y+=drawUsage(t,2,y,cols,s)}
+  if(s.toast){t.put(y,2,[['› ',st.accent],...s.toast]);y++}
+  drawBand(t,y,{working:s.working,open:!!m,noBand:s.noBand,bandFocus:s.bandFocus});y++;
+  y=drawComposer(t,y,W,s.fill);
+  t.put(y,2,[['? for shortcuts',st.dim]]);y++;
+  drawStatus(t,y,W);
+  if(s.noBand)t.rows--; // 没有 band 时收回那一行
+  return {t,pos}}
+function inlineFrame(W,s,o){ // 面板未摆放：卡片在 band 里展开
+  s=Object.assign({out:295000,cost:'13.59',n:240,ctx:31,keys:false},s);o=Object.assign({},o,{inline:true});
+  const cols=W-4,m=buildModel(s,o,cols),t=new Term(W,3+1+m.h+3+1+2);let y=0;
+  for(let i=0;i<3;i++){t.put(y,1,TR[i]);y++}
+  drawBand(t,y,{open:false});y++; // 内联形态的收起提示由页脚承担，band 不再重复
+  const pos=drawModel(t,2,y,m,o,s);y+=m.h;
+  y=drawComposer(t,y,W,null);
+  t.put(y,2,[['? for shortcuts',st.dim]]);y++;
+  drawStatus(t,y,W);
+  return {t,pos}}
+
+/* ================= 8. 屏幕 ================= */
+const CIRC_N=n=>CIRC[n-1];
+function host(){return document.getElementById('stage')}
+let LAST=[];
+function addTerm(h,term,cap,marks){LAST.push({cap,term});
+  const it=document.createElement('div');it.className='item';
+  if(cap){const c=document.createElement('p');c.className='cap';c.innerHTML=cap;it.appendChild(c)}
+  const w=document.createElement('div');w.className='termwrap';
+  const el=term.dom();w.appendChild(el);
+  for(const m of term.marks){const d=document.createElement('div');d.className='mk';d.textContent=m.n;
+    d.style.left='calc(14px + '+m.x+' * var(--cw) - 20px)';d.style.top='calc(12px + '+m.y+' * var(--lh) + 1px)';w.appendChild(d)}
+  it.appendChild(w);h.appendChild(it);return it}
+function opt(){return {style:OPT.style,gap:OPT.gap}}
+function markCol(t,pos,col){ // 标注放在卡片块左侧，贴着对应行
+  return clamp(pos.left-3,0,pos.left-3)}
+const L0={open:true,keys:true,focus:'f',running:null,lastRun:null,fill:null,toast:null,usage:false,fillNote:null,out:295000,cost:'13.59',n:240,ctx:31};
+
+const SCREENS=[
+{id:'entry',n:'01',g:'入口',title:'入口 · band 的三种状态',
+ sum:'收起时 band 只占一行；启动器打开后 ＊ 旁边给一句回执，让人知道现在再按它是"收起"。',
+ draw(h){const vs=[['<b>收起</b>（默认）',{}],['<b>模型运行中</b>',{working:true}],['<b>启动器已展开</b>（pane 打开时）',{open:true}]];
+   for(const [cap,s] of vs){const t=new Term(96,1+1+3+1+2);let y=0;
+     t.put(y,1,TR[1]);y++;drawBand(t,y,s);y++;y=drawComposer(t,y,96,null);
+     t.put(y,2,[['? for shortcuts',st.dim]]);y++;drawStatus(t,y);addTerm(h,t,cap)}},
+ notes:{ch:['展开态回执：启动器打开时，＊ 右侧出现 <code>启动器已展开 · Esc 收起</code>。评审里被否决的是 band 上的"实时数据行"（与状态栏重复），开/合状态区分不在其列。',
+  '字形统一：pane 标题从 <code>✳ 启动器</code> 改为 <code>＊ 启动器</code>，与 band 按钮用同一个全角字形（评审 X-9）。',
+  '<code>· 运行中</code> 保留原样，来自渲染 props 的 <code>isWorking</code>。'],
+ api:['<code>Button{label:"＊", hotkey:"m", variant:"primary"}</code> 不变。',
+  '回执是 band 行上新加的一个 <code>Text{dimColor:true}</code>，读已有的模块状态 <code>paneUp</code>；打开/关闭之后补一次 <code>$.ui.invalidate("ui.render")</code>。'],
+ todo:['band 持有焦点时引擎对 primary 按钮的反色样式，原型按反色画，需实机确认。']}},
+
+{id:'launcher',n:'02',g:'启动器',title:'启动器 · 标准布局（单列）',
+ sum:'同一套卡片，改成一条对齐的网格：概览条、共享左边距、一行一条的链接、带状态的命令结果。100 列终端，面板正文 96 列。',
+ kbd:'可直接敲键盘：<kbd>g</kbd> <kbd>j</kbd> 跑命令 · <kbd>v</kbd> 跑一条会失败的 · <kbd>t</kbd> 等提示词键填入输入框 · <kbd>u</kbd> 用量面板 · <kbd>↑</kbd><kbd>↓</kbd> / <kbd>Tab</kbd> 移动焦点 · <kbd>m</kbd> 开合 · <kbd>Esc</kbd> 返回',
+ draw(h){const r=frame(100,live,opt()),t=r.t,p=r.pos;
+   if(p){const mx=markCol(t,p);t.mark(p.ov,mx,1);
+     const q=p.cards.quick,prompt=p.cards.prompt,url=p.cards.url,run=p.cards.run;
+     t.mark(q.y+(OPT.style==='A'?1:0)+(OPT.gap?0:0),mx,2);
+     t.mark(url.y+(OPT.style==='A'?1:0),mx,3);t.mark(run.y+(OPT.style==='A'?1:0)+4,mx,5);t.mark(p.foot,mx,4)}
+   addTerm(h,t,'<b>100 列终端</b> · 插件绘制：启动器 pane、band 行；引擎绘制：输入框、提示行；cc-statusline 绘制：底部两行');
+   const lg=document.createElement('p');lg.className='legend';const txt='<span>标注</span><b>1</b>概览条<b>2</b>共享左边距<b>3</b>链接只显示差异<b>4</b>页脚<b>5</b>命令结果';
+   lg.innerHTML=txt;h.appendChild(lg);LAST.legend='标注  ① 概览条   ② 共享左边距   ③ 链接只显示差异   ④ 页脚   ⑤ 命令结果'},
+ notes:{ch:['<b>① 概览条</b>：走势 + <code>out 295k · $13.59 · 240req</code> 收进卡片宽度并居中。现状这一行比卡片宽约 18 列、右边翘出去；<code>295ko</code> 这种单位写法改成 <code>out 295k</code>（评审 X-10）。',
+  '<b>② 共享左边距</b>：所有卡片的内容从同一列开始（两列分区的 40 格块居中后的左缘）。现状里单列行贴着卡片内缘、两列分区居中、孤项又单独居中——五种卡片三种起点。',
+  '<b>③ 链接一行一条</b>：地址跟在别名后面，放不下就只留能区分两条地址的部分。现状两条都被截成同样的 <code>…claudecode-status…</code>（评审 X-6），还各多占一行。',
+  '<b>④ 页脚</b>收进卡片宽度、文案统一中文（评审 X-8），窄了自动缩短。',
+  '卡片宽度上限 48 → 56 并随面板宽度居中：你的截图里面板正文至少 66 列，卡片只占 48 且靠左。',
+  '<b>⑤ 命令结果</b>：<code>└ 标签 · exit 0 · 耗时</code> + 输出行，见第 08 屏。'],
+ api:['全部是现有元素：<code>Box{borderStyle:"round", borderColor, paddingX:1, width}</code> + <code>Text{color, dimColor, bold}</code> + <code>Button{plain, hotkey, autoFocus}</code>。',
+  '对齐靠代码算出的空格补齐，不依赖引擎的 <code>alignItems</code>——现状的 <code>alignItems:"center"</code> 只居中了标题，Button 行并没有被居中。',
+  '链接规则约 15 行：去协议 → 与同组前一条比前缀 → 放不下时 <code>host/…/末段</code>。'],
+ todo:['<code>hotkey:</code> 前缀的样式由引擎画（原型按真机取色 <code>#b1b9f9</code>，焦点时反白 + 标签下划线），mod 改不了。',
+  '<code>bodyColumns</code> 的实际取值随面板摆放方式变化，要在 100 / 120 / 150 列终端各看一眼。',
+  '高度对比：现状 38 行 → 间距 1 行 36 行；左下把间距设为 0 是 32 行，标题嵌边框 + 间距 0 是 27 行。']}},
+
+{id:'compare',n:'03',g:'启动器',title:'现状 → 方案（只看面板正文）',
+ sum:'同样的 22 个按钮、同样的面板宽度。左边按你的截图逐格复刻，右边是提案；差别集中在起点、宽度和行数上。',
+ draw(h){const a=new Term(72,38);const hA=legacyPane(a,2,0);addTerm(h,a,'<b>现状</b> · '+hA+' 行 · 卡片 48 列靠左 · 正文 ≥ 66 列');
+   const s=Object.assign({},L0),m=buildModel(s,opt(),68),b=new Term(72,m.h);drawModel(b,2,0,m,opt(),s);
+   addTerm(h,b,'<b>方案</b> · '+m.h+' 行 · 卡片 '+m.cardW+' 列居中 · 正文 66 列')},
+ notes:{ch:['起点：现状概览条、卡片、页脚都从第 0 列开始，卡片右边的正文空着；方案把整块居中，卡片用满 56 列。',
+  '行数：链接从两行一条改一行一条（−2 行）。间距与头部样式用左下角的选项切换，数字会跟着变。',
+  '标题：<code>✏ 提示词</code> 在现状里铅笔是 2 格、引擎按 1 格算，空格被吃掉，字贴在一起；方案写成 <code>✏️</code>（带变体选择符）按 2 格计。'],
+ api:['两侧用的是同一份 <code>SECTIONS</code> 数据；方案侧的 <code>buildModel()</code> 就是 <code>sectionEls()</code> 的改写蓝图。'],
+ todo:['emoji 在不同终端的宽度仍有差异，标题居中允许 1 格误差。']}},
+
+{id:'wide',n:'04',g:'启动器',title:'宽屏 · 双列',
+ sum:'面板正文 ≥ 98 列时卡片排成两列：左边快捷 / 提示词，右边链接 / 命令 / 自定义分组。22 行看全，仍是全部一屏。',
+ draw(h){addTerm(h,frame(120,{open:true,keys:true,focus:'n'},opt()).t,'<b>120 列终端</b> · 面板正文 116 列 → 两列 56 宽卡片')},
+ notes:{ch:['两列分区（快捷、提示词）归左列，其余归右列；阅读顺序仍是先左后右、自上而下，没有 tab。',
+  '概览条与页脚横跨两列，走势最长 60 格，和用量面板同一个数据窗口。',
+  '触发条件按面板正文宽度算：<code>bodyColumns ≥ 2×48+2</code>；每列宽度 <code>min(56, (cols−2)/2)</code>。'],
+ api:['外层 <code>Box{flexDirection:"row", columnGap:2}</code> 套两个 <code>Box{flexDirection:"column"}</code>，卡片本身不变；<code>e.props.bodyColumns</code> 已在用。',
+  '<code>launcherRows()</code> 改为返回两列中较高者的高度。'],
+ todo:['文档写 docked 面板宽度上限约 45%，那样终端要到 220 列左右才触发；内联面板更容易达到。两种摆放各验一次。']}},
+
+{id:'inline',n:'05',g:'启动器',title:'窄屏 · 在 band 里展开',
+ sum:'面板摆放不下（open 返回 isPlaced:false）时，同一套卡片在 band 里展开；宽度规则与面板一致，只有页脚文案不同。',
+ draw(h){addTerm(h,inlineFrame(104,{focus:null},opt()).t,'<b>104 列终端</b> · band 正文 100 列 → 两列 48 宽卡片；没有键盘，所以没有焦点环')},
+ notes:{ch:['页脚换成 <code>再按 ＊ 收起</code>——内联形态唯一的文案差异。',
+  '卡片随 band 宽度居中；示例里是两列 48 宽。',
+  '从 band 打开拿不到键盘，热键要点击按钮或 ctrl+x tab 之后才可用，所以这里不画焦点环。'],
+ api:['复用 <code>sectionEls()</code>，只是外层从 Pane 换成 AbovePrompt；现有代码已经是这个结构（两份 pressButton 复制体除外，评审 X-13）。'],
+ todo:['内联形态只出现在 100–143 列、且由插件自行打开的场景，真机不容易碰到，原型按代码路径推演。']}},
+
+{id:'density',n:'06',g:'布局',title:'密度与头部样式（三选一）',
+ sum:'同一组卡片的三种排法。行数决定它在你的终端里能不能整屏放下；第三种最省，但边框得自己画。',
+ draw(h){const vs=[['<b>标题在内 + 间距 1</b>',{style:'A',gap:1}],['<b>标题在内 + 间距 0</b>',{style:'A',gap:0}],['<b>标题嵌边框 + 间距 0</b>',{style:'B',gap:0}]];
+   for(const [cap,o] of vs){const s=Object.assign({},L0),m=buildModel(s,o,62),t=new Term(66,m.h);drawModel(t,2,0,m,o,s);
+     addTerm(h,t,cap+' · <b>'+m.h+' 行</b>'+(o.style==='B'?' · 需手绘边框':' · 纯 Box 属性'))}},
+ notes:{ch:['标题在内 + 间距 1：最接近现状的观感，只靠链接改单行省下 2 行。',
+  '标题在内 + 间距 0：卡片上下相接，共 32 行。',
+  '标题嵌边框 + 间距 0：每张卡再省 1 行，共 27 行；可用行数 30 出头的笔记本终端也能整屏放下。'],
+ api:['前两种只改 <code>marginTop</code>（1 或 0），纯 Box 属性，零风险。',
+  '标题嵌边框做不了：本机 2.1.346 的 UI 运行时没有 <code>borderTitle</code>（在 claude.exe 里检索过，0 处）。要做得由 mod 自己画框——顶边框是一行 Text（<code>╭─── ⚡ 快捷切换 ───╮</code>），每行两侧各一个 <code>│</code>，宽度自己算。约 40 行代码，风险在中英与 emoji 混排的宽度计算。'],
+ todo:['三种都要在真机看一眼再定；左下角的"卡片头部 / 卡片间距"选项能在所有画面上切换对比。']}},
+
+{id:'focus',n:'07',g:'交互',title:'键盘与焦点',
+ sum:'同一个启动器，从输入框用 /ccsl 打开有键盘，从 band 按钮打开没有——页脚必须把这件事说出来。',
+ draw(h){
+   const a=frame(72,{open:true,keys:true,focus:'f'},opt());addTerm(h,a.t,'<b>用 /ccsl 打开</b>：键盘在面板手里');
+   const b=frame(72,{open:true,keys:false,focus:null},opt());addTerm(h,b.t,'<b>从 band 按钮打开</b>：面板没有键盘')},
+ notes:{ch:['有键盘：首个按钮带焦点环（<code>autoFocus</code>），热键立即可用，页脚照常。',
+  '没有键盘：没有焦点环，页脚换成黄色 <code>⚠ 面板暂无键盘 · 点击或 ctrl+x tab 后可用热键 · Esc 关闭</code>。现状此时页脚不变，按 t 没反应、字母落进输入框（评审 X-1）。'],
+ api:['按打开路径区分即可：<code>/ccsl</code> 路径必得键盘，band 路径按文档拿不到。记一个 <code>openedFrom</code> 模块变量，页脚据此二选一。'],
+ todo:['<code>open()</code> 的返回值若带焦点信息可以做得更准，需实机看返回结构。']}},
+
+{id:'run',n:'08',g:'交互',title:'命令的三个状态',
+ sum:'运行中、成功、失败各有一眼可辨的样子；结果留在卡片里，不靠一闪而过的 toast。',
+ draw(h){const sec=SECTIONS[3],inner=48,g=4,one=s=>{const m=sectionRows(sec,inner,s).map(r=>clipSegs(r,inner).segs);return m};
+   const vs=[['① <b>运行中</b> · 按钮变暗、行尾黄色标记，重复按下无效',{running:{h:'g'},keys:true,focus:'y'}],
+     ['② <b>成功</b> · exit 0 + 耗时 + 末行输出',{lastRun:{label:'git状态',exit:0,secs:'1.2',lines:[['## main...origin/main',st.dim]]}}],
+     ['③ <b>失败</b> · exit 1 + 首个错误行 + 末行，按卡片宽度裁剪',{lastRun:{label:'构建示例',exit:1,secs:'3.4',failed:true,
+       lines:[['npm error Missing script: "build"',st.red],['npm error A complete log of this run can be found in: C:\\Users\\tjf\\AppData\\…',st.dim]]}}]];
+   const t=new Term(76,40);let y=0;
+   for(const [cap,s] of vs){const base=Object.assign({},L0,s);y++; // 卡片之间空一行
+     const rows=one(Object.assign({ctx:31},base));y+=drawCard(t,2,y,52,sec,rows,opt())+1}
+   t.rows=y;
+   addTerm(h,t,'<b>$ 命令</b> 卡片 · 三种状态（宽度 52，从上到下依次是运行中 / 成功 / 失败）')},
+ notes:{ch:['运行中：按钮整体变暗，行尾黄色 <code>· 运行中</code>，与 band 的运行标记同一套文案。现状按钮毫无变化，只有一条 toast（评审 X-4）。',
+  '成功：<code>└ 标签 · exit 0 · 耗时</code> 绿色，后面最多一行末行输出（暗色）。',
+  '失败：红色状态行 + 首个错误行（红）+ 末行（暗色），都按卡片宽度裁剪。现状是 stdout+stderr 末 160 字符整行塞进 48 列卡片（评审 X-7）。',
+  '<code>└</code> 取自制表符区，宽度稳定；替换现状的 <code>↳</code>（East-Asian 歧义宽度）。'],
+ api:['运行态只是给 Button 加 <code>dimColor</code> 并在行尾追加一个 Text；完成回调里已有的 <code>$.ui.invalidate("ui.render")</code> 负责重绘。耗时用启动时记下的 <code>Date.now()</code>。',
+  '输出行裁剪沿用 <code>clip()</code>（按码点，不切坏 emoji）。'],
+ todo:['耗时需要新的模块状态 <code>runStartedAt</code>；重启后不保留。']}},
+
+{id:'fill',n:'09',g:'交互',title:'提示词填入：成功与失败',
+ sum:'成功路径不变。失败路径现状是三重落空：启动器收起了、输入框是空的、只有一条易丢的 toast。',
+ draw(h){
+   const ok=frame(88,{open:false,fill:[[PROMPTS.t,st.fg]],toast:[['已填入 — Enter 发送',st.fg]]});addTerm(h,ok.t,'<b>成功</b>：启动器先收起，输入框拿到键盘，文本整段替换进去');
+   const bad=frame(88,Object.assign({},L0,{fillNote:'无法填入（对话框占用）· 按 Enter 关掉对话框后重试'}));addTerm(h,bad.t,'<b>失败</b>：启动器留在原地，顶部出红色一行')},
+ notes:{ch:['成功：启动器先收起、输入框拿到键盘，文本整段替换；toast <code>已填入 — Enter 发送</code>。',
+  '失败（对话框占用 / 没有可用输入框）：现状启动器已收起，只剩一条一闪而过的 toast（评审 X-2）。原型改为启动器留在原地，顶部出红色 <code>⚠ 无法填入（对话框占用）</code>，原因沿用现有 refusal 分支的文案。'],
+ api:['把 <code>close()</code> 挪到 <code>fill()</code> 成功之后，失败分支不收起并写一条模块状态 <code>fillNote</code>，画在 <code>configNote</code> 同一位置。',
+  '现有注释说明 close 是为了让输入框拿到键盘——顺序能否对调需实机验证。对调不了就保持现状，改为下次打开启动器时显示这一行。'],
+ todo:['<code>fill()</code> 在面板打开时是否可用，决定了上面两种做法取哪一种。']}},
+
+{id:'usage',n:'10',g:'面板',title:'用量面板',
+ sum:'和启动器同一张卡片语言；四个合计排成等宽的标签 + 值，上下文变成进度条。',
+ draw(h){addTerm(h,frame(100,{open:true,usage:true,keys:true,ctx:52},opt()).t,'<b>/ccsl-usage</b> · 100 列终端')},
+ notes:{ch:['青色卡片、标题 <code>▤ 用量</code>；走势 60 格（和概览条同一个窗口，现状 40 / 60 不一致），下面一行说明它是什么。',
+  '四个合计排成等宽网格；数值统一正文色，只给需要行动的信息上色。',
+  '<code>cost</code> 的口径写清楚：<code>最近 240 次</code>，不再写"会话"（评审 X-3：数据本来就是跨会话的滚动窗口）。',
+  '<code>ctx</code> 变成进度条，80% 起黄、90% 起红，和启动器里 <code>k: 压缩上下文</code> 的百分比联动。',
+  '返回键 <code>b</code> 与启动器里的 <code>定位bug</code> 撞键（评审 X-14）：面板内不冲突，保留并在页脚说明。'],
+ api:['全部是 Text + 一个横向 Box；进度条是 <code>█</code> / <code>░</code> 字符串，按 <code>rec.ctx / contextWindow</code> 算。'],
+ todo:['<code>105k/200k</code> 取最后一条记录的 ctx，与状态栏的口径是否一致需对照一次。']}},
+
+{id:'edge',n:'11',g:'面板',title:'边界与异常',
+ sum:'四条不常走到的路径，各自给一句看得懂的说明，而不是静默。',
+ draw(h){
+   const a=frame(80,Object.assign({},L0,{cfgNote:'配置解析失败：Unexpected token } in JSON at position 128（已沿用上次配置）'}));a.t.rows=11;
+   addTerm(h,a.t,'<b>配置错误</b>：红色一行画在概览条上方，按宽度裁剪');
+   const b=frame(80,Object.assign({},L0,{n:0}));b.t.rows=10;
+   addTerm(h,b.t,'<b>空状态</b>：没有用量时整行说明，而不是消失');
+   const s3=Object.assign({},L0,{ctx:84}),m3=buildModel(s3,opt(),76),q=m3.columns[0].find(c=>c.sec.key==='quick'),left=2+((76-m3.blockW)>>1);
+   const c=new Term(80,15);let cy=0;
+   c.put(cy,left,overviewSegs(m3.blockW,s3));cy++;cy+=drawCard(c,left,cy,m3.cardW,q.sec,q.rows,opt());
+   c.put(cy,2,[['› ',st.accent],['⚠ 上下文已用 84% — 建议 k 压缩上下文',st.yellow]]);cy++;
+   drawBand(c,cy,{open:true});cy++;cy=drawComposer(c,cy,80,null);
+   c.put(cy,2,[['? for shortcuts',st.dim]]);cy++;drawStatus(c,cy,80);
+   addTerm(h,c,'<b>上下文 ≥ 80%</b>：<code>k: 压缩上下文</code> 行尾出现百分比，toast 指向启动器里的键');
+   const d=frame(92,{open:false,noBand:true});addTerm(h,d.t,'<b>终端窄于 100 列</b>：band 整行不画（hideBelow），入口只剩 /ccsl')},
+ notes:{ch:['配置错误：红色一行画在概览条上方并按宽度裁剪，完整原因仍由 <code>/ccsl-buttons</code> 的返回文本给出。',
+  '空状态：<code>＊ 暂无用量 · 发送一条消息后显示</code>（评审 X-10：现状整行静默消失）。',
+  '上下文 ≥ 80%：<code>k: 压缩上下文</code> 行尾出现黄色百分比，90% 起转红；toast 文案指向启动器里的键，而不是只说 /compact。',
+  '终端窄于 100 列：band 整行不画（<code>hideBelow</code>），入口只剩 <code>/ccsl</code>；评审 X-11 建议首次触发时给一条一次性 toast。'],
+ api:['前三种都是已有的绘制通道：<code>configNote</code> 行、<code>turn.step</code> 末尾的 <code>$.ui.invalidate</code>、toast。',
+  '<code>k</code> 行尾的百分比只是给该 Button 追加一个 Text 子节点，读最后一条记录的 <code>ctx</code>。'],
+ todo:['<code>⚠</code> 在部分 CJK 终端是 2 格，行宽要按实际渲染核对一次。']}},
+
+{id:'tokens',n:'12',g:'规范',title:'设计规范',
+ sum:'原型里用到的颜色、字符、间距和宽度规则。颜色全部取自你这张截图的实测值。',
+ draw(h){h.hidden=true;document.getElementById('tokens').hidden=false},
+ notes:{},tokens:true}
+];
+
+/* ================= 9. 页面 ================= */
+const OPT={style:'A',gap:1,marks:1,scale:1};
+const live=Object.assign({},L0,{lastRun:{label:'git状态',exit:0,secs:'1.2',lines:[['## main...origin/main',st.dim]]},working:false,timer:null}); // 默认带一条成功结果，让 ⑤ 有东西可指
+let cur='launcher';
+const $=id=>document.getElementById(id);
+function seg(el,vals,cur2,fn){el.innerHTML='';for(const [v,lab] of vals){const b=document.createElement('button');b.textContent=lab;b.dataset.v=v;if(String(v)===String(cur2))b.classList.add('on');
+  b.onclick=()=>{fn(v);[...el.children].forEach(c=>c.classList.toggle('on',c===b))};el.appendChild(b)}}
+function bindOpt(id,key,after){const el=$(id);seg(el,[...el.children].map(b=>[b.dataset.v,b.textContent]),OPT[key],v=>{OPT[key]=isNaN(+v)?v:+v;after()})}
+function rerender(){renderScreen(cur)}
+function notesHtml(n){if(n.tokens)return'';const box=$('notes');box.hidden=false;box.innerHTML='';
+  const add=(cls,title,arr)=>{if(!arr||!arr.length)return;const d=document.createElement('div');d.className='note';d.innerHTML='<h3 class="'+cls+'">'+title+'</h3><ul>'+arr.map(x=>'<li>'+x+'</li>').join('')+'</ul>';box.appendChild(d)};
+  add('ch','改动点',n.ch);add('api','API 可行性',n.api);add('todo','待实机验证',n.todo)}
+function renderScreen(id){cur=id;const s=SCREENS.find(x=>x.id===id);
+  $('ttl').textContent=s.n+' · '+s.title;$('sum').textContent=s.sum;
+  [...document.querySelectorAll('nav button.scr')].forEach(b=>b.classList.toggle('on',b.dataset.id===id));
+  const h=host();h.innerHTML='';LAST=[];$('tokens').hidden=true;$('notes').hidden=true;$('notes').innerHTML='';
+  s.draw(h);$('kbd').innerHTML=s.kbd||'';notesHtml(s.notes)}
+function buildNav(){const list=$('scrlist');let grp='';
+  for(const s of SCREENS){if(s.g!==grp){grp=s.g;const d=document.createElement('div');d.className='grp';d.textContent=grp;list.appendChild(d)}
+    const b=document.createElement('button');b.className='scr';b.dataset.id=s.id;b.innerHTML='<span class="n">'+s.n+'</span><span>'+s.title.replace(/^[^·]*·\s*/,'')+'</span>';
+    b.onclick=()=>renderScreen(s.id);list.appendChild(b)}}
+function buildTokens(){const t=$('tokens');
+  const swatch=(name,hex,use)=>'<div class="sw"><i style="background:'+hex+'"></i><span>'+name+'</span><span>'+hex+'</span><span>'+use+'</span></div>';
+  t.innerHTML=
+  '<div class="card" style="grid-column:1/-1"><h3>颜色（实测自你的截图）</h3><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr))">'+
+  swatch('正文','#cccccc','标签、值')+swatch('暗色','#999999','dimColor：详情、页脚')+swatch('热键','#b1b9f9','引擎画的热键前缀；焦点时作底色')+
+  swatch('快捷切换','#f5d90a','分区色 / 警告')+swatch('提示词','#05a2c2','分区色 / 走势')+swatch('链接','#3e63dd','分区色')+
+  swatch('命令','#46a758','分区色 / 成功')+swatch('自定义分组','#8b8d98','分区色')+swatch('错误','#ff4f4f','error')+
+  swatch('强调','#d97757','band 按钮 ＊（主题色，示意）')+'</div></div>'+
+  '<div class="card"><h3>字符规则</h3><table><tr><th>用途</th><th>用</th><th>不用</th></tr>'+
+  '<tr><td>切换按钮</td><td><code>＊</code> 全角，恒为 2 格</td><td><code>✳</code> 歧义宽度</td></tr>'+
+  '<tr><td>结果前缀</td><td><code>└</code> 制表符区</td><td><code>↳</code> 歧义宽度</td></tr>'+
+  '<tr><td>提示词标题</td><td><code>✏️</code> 带变体选择符，按 2 格计</td><td><code>✏</code> 引擎算 1 格、终端画 2 格</td></tr>'+
+  '<tr><td>按钮标签</td><td>纯文字</td><td>emoji（宽度不稳）</td></tr>'+
+  '<tr><td>进度条</td><td><code>█ ░</code></td><td><code>● ○</code></td></tr></table></div>'+
+  '<div class="card"><h3>间距与宽度</h3><table><tr><th>项</th><th>值</th></tr>'+
+  '<tr><td>卡片</td><td><code>width = min(bodyColumns, 56)</code>，整块居中</td></tr>'+
+  '<tr><td>卡片内</td><td><code>paddingX: 1</code>；左边距 = (内宽 − 40) / 2</td></tr>'+
+  '<tr><td>两列分区</td><td>单元格 20 格，行宽 40</td></tr>'+
+  '<tr><td>单列分区</td><td>标签列取最长标签 + 2，详情暗色</td></tr>'+
+  '<tr><td>列数</td><td>正文 ≥ 98 列两列，否则一列</td></tr>'+
+  '<tr><td>行数</td><td>现状 38 → 36（间距 1）/ 32（间距 0）/ 27（标题嵌边框）</td></tr></table></div>'+
+  '<div class="card"><h3>状态标记</h3><table><tr><th>状态</th><th>表现</th></tr>'+
+  '<tr><td>焦点</td><td>热键反白 + 标签下划线（引擎）</td></tr>'+
+  '<tr><td>运行中</td><td>按钮变暗 + 黄色 <code>· 运行中</code></td></tr>'+
+  '<tr><td>成功 / 失败</td><td>绿 / 红 <code>└ 标签 · exit N · 耗时</code></td></tr>'+
+  '<tr><td>无键盘</td><td>无焦点环 + 黄色 <code>⚠ 面板暂无键盘</code></td></tr>'+
+  '<tr><td>上下文 ≥ 80%</td><td><code>k</code> 行尾黄色百分比，≥ 90% 红</td></tr></table></div>'+
+  '<div class="card"><h3>文案（统一中文，技术词保留英文）</h3><table><tr><th>场合</th><th>文案</th></tr>'+
+  '<tr><td>已填入</td><td><code>已填入 — Enter 发送</code></td></tr>'+
+  '<tr><td>运行中</td><td><code>· 运行中</code>（band 与按钮同一句）</td></tr>'+
+  '<tr><td>无键盘</td><td><code>⚠ 面板暂无键盘 · 点击或 ctrl+x tab 后可用热键</code></td></tr>'+
+  '<tr><td>页脚</td><td><code>编辑 ccsl-buttons.json · /ccsl-buttons 重载 · Esc 关闭</code></td></tr>'+
+  '<tr><td>内联页脚</td><td><code>再按 ＊ 收起</code></td></tr></table></div>'}
+function moveFocus(d){const all=SECTIONS.flatMap(s=>s.items),i=all.findIndex(x=>x.h===live.focus);
+  live.focus=all[(i+d+all.length)%all.length].h;rerender()}
+function runCmd(it){if(live.running)return;live.running=it;live.toast=[[it.label,st.fg],[': running…',st.dim]];rerender();
+  clearTimeout(live.timer);const fail=it.h==='v';
+  live.timer=setTimeout(()=>{live.running=null;
+    live.lastRun=fail?{label:it.label,exit:1,secs:'3.4',failed:true,lines:[['npm error Missing script: "build"',st.red],['npm error A complete log of this run can be found in: C:\\Users\\tjf\\AppData\\…',st.dim]]}
+      :{label:it.label,exit:0,secs:fail?'3.4':'1.2',lines:[['## main...origin/main',st.dim]]};
+    live.toast=[[it.label,st.fg],[': exit '+(fail?1:0),fail?st.red:st.green]];rerender()},fail?1900:1300)}
+document.addEventListener('keydown',e=>{
+  if(cur!=='launcher'||e.metaKey||e.ctrlKey||e.altKey)return;
+  const el=e.target;if(el&&el.closest&&el.closest('button,input,select,textarea'))return; // 焦点在侧栏按钮上时不抢按键
+  const k=e.key;
+  if(k==='ArrowDown'||k==='ArrowRight'||k==='Tab'){if(live.open){moveFocus(1);e.preventDefault()}return}
+  if(k==='ArrowUp'||k==='ArrowLeft'){if(live.open){moveFocus(-1);e.preventDefault()}return}
+  if(k==='Escape'){if(live.usage)live.usage=false;else if(live.fill!=null)live.fill=null;else live.open=!live.open;live.toast=null;rerender();return}
+  if(k==='Enter'&&live.fill!=null){live.fill=null;live.toast=[['已发送',st.fg]];rerender();return}
+  if(k==='m'){live.open=!live.open;live.usage=false;live.fill=null;live.toast=null;rerender();return}
+  if(!live.open)return;
+  const all=SECTIONS.flatMap(s=>s.items),it=all.find(x=>x.h===k);if(!it)return;
+  live.focus=k;live.toast=null;
+  if(live.usage){if(k==='b')live.usage=false;rerender();return}
+  if(it.url)live.toast=[['opening ',st.dim],[it.url,st.fg]];
+  else if(it.h==='u'){live.usage=true;live.toast=[['用量面板: opened',st.fg]]}
+  else if(SLASH[it.h]||PROMPTS[it.h]){live.fill=[[SLASH[it.h]||PROMPTS[it.h],st.fg]];live.open=false;live.toast=[['已填入 — Enter 发送',st.fg]]}
+  else if(it.argv){live.lastRun=null;runCmd(it);return}
+  rerender()});
+buildNav();buildTokens();
+/* ---------- PNG 导出：把同一份字符格画到 canvas，不依赖截图 ---------- */
+function drawCaption(g,html,x,y,fs){
+  const segs=[];const re=/<(\/?)(b|code)>|([^<]+)/g;let m,k='n';
+  while((m=re.exec(html))){if(m[3])segs.push({t:m[3],k});else k=m[1]?'n':m[2]}
+  g.textBaseline='middle';g.textAlign='left';
+  for(const s of segs){
+    g.font=(s.k==='b'?'600 ':'')+fs+'px '+(s.k==='code'?'"Cascadia Mono",Consolas,"Microsoft YaHei",monospace':'"Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif');
+    g.fillStyle=s.k==='n'?'#8f8f8f':'#d9d9d9';g.fillText(s.t,x,y+fs*.1);x+=g.measureText(s.t).width}}
+function drawTerm(g,term,ox,oy,CW,LH,FS,PX,PY){
+  const k=CW/9,W=term.cols*CW,H=term.rows*LH;
+  g.fillStyle='#262626';g.strokeStyle='#3a3a3a';g.lineWidth=k;
+  g.beginPath();g.roundRect(ox+k/2,oy+k/2,W+2*PX,H+2*PY-k,8*k);g.fill();g.stroke();
+  const mono='"Cascadia Mono",Consolas,"Microsoft YaHei",sans-serif';
+  g.textBaseline='middle';
+  for(let yy=0;yy<term.rows;yy++)for(let xx=0;xx<term.cols;xx++){const c=term.g[yy][xx];if(!c||c===SKIP)continue;
+    const x=ox+PX+xx*CW,y=oy+PY+yy*LH,w=c.w*CW,s=c.st||{};
+    if(s.bg){g.fillStyle=s.bg;g.fillRect(x,y,w,LH)}
+    const em=c.w===2&&PICT.test(c.ch);
+    g.font=(s.b&&!em?'700 ':'')+(em?FS*.84:FS)+'px '+(em?'"Segoe UI Emoji",sans-serif':mono);
+    g.fillStyle=s.fg||P.fg;g.textAlign=c.w===2?'center':'left';
+    g.fillText(c.ch,c.w===2?x+w/2:x,y+LH/2+k);
+    if(s.ul){g.fillStyle=s.fg||P.fg;g.fillRect(x,y+LH-3.5*k,w,k)}}
+  if(document.body.classList.contains('marks'))for(const m of term.marks){
+    const cx=ox+PX+m.x*CW-7*k,cy=oy+PY+m.y*LH+LH/2;
+    g.fillStyle='#b1b9f9';g.beginPath();g.arc(cx,cy,8.5*k,0,7);g.fill();
+    g.fillStyle='#141414';g.font='700 '+11*k+'px "Segoe UI",sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(m.n,cx,cy+k)}}
+window.__exportPNG=function(scale,maxW){
+  scale=scale||2;maxW=(maxW||1480)*scale;
+  const CW=9*scale,LH=19*scale,FS=15*scale,GAP=22*scale,PX=14*scale,PY=12*scale,CH=24*scale,M=18*scale;
+  const widths=LAST.map(it=>it.term.cols*CW+2*PX),rows=[];let row=[],w=0;
+  for(let i=0;i<LAST.length;i++){const iw=widths[i];
+    if(row.length&&w+GAP+iw>maxW){rows.push(row);row=[];w=0}
+    if(row.length)w+=GAP;row.push(i);w+=iw}
+  if(row.length)rows.push(row);
+  const itemH=i=>CH+LAST[i].term.rows*LH+2*PY;
+  const rowH=r=>Math.max(...r.map(itemH));
+  const W=Math.max(...rows.map(r=>r.reduce((a,i)=>a+widths[i],0)+(r.length-1)*GAP));
+  let H=rows.reduce((a,r)=>a+rowH(r),0)+(rows.length-1)*GAP;
+  if(LAST.legend)H+=CH;
+  const c=document.createElement('canvas');c.width=W+2*M;c.height=H+2*M;const g=c.getContext('2d');
+  g.fillStyle='#121212';g.fillRect(0,0,c.width,c.height);
+  let y=M;
+  rows.forEach(r=>{let x=M;r.forEach(i=>{drawCaption(g,LAST[i].cap||'',x,y+CH/2,13*scale);
+    drawTerm(g,LAST[i].term,x,y+CH,CW,LH,FS,PX,PY);x+=widths[i]+GAP});y+=rowH(r)+GAP});
+  if(LAST.legend){g.font=12.5*scale+'px "Segoe UI","Microsoft YaHei",sans-serif';g.fillStyle='#8f8f8f';g.textAlign='left';g.textBaseline='middle';g.fillText(LAST.legend,M,y+CH/2)}
+  return c.toDataURL('image/png')};
+window.__screenMeta=()=>{const s=SCREENS.find(x=>x.id===cur);return {n:s.n,id:s.id,title:s.n+'-'+s.id}};
+window.__stageSize=()=>{const b=document.getElementById('stage').getBoundingClientRect();return {w:Math.ceil(b.width+36),h:Math.ceil(b.height+36)}};
+const Q=new URLSearchParams(location.search);
+if(Q.get('export')){ // 导出模式：只显示画面本身，供整屏截图出 PNG
+  document.body.classList.add('export');
+  if(Q.has('style'))OPT.style=Q.get('style');
+  if(Q.has('gap'))OPT.gap=+Q.get('gap');
+  if(Q.has('marks'))OPT.marks=+Q.get('marks');
+  if(Q.has('scale'))document.documentElement.style.setProperty('--u',Q.get('scale'));
+  document.body.classList.toggle('marks',!!OPT.marks);
+  renderScreen(Q.get('screen')||'launcher');
+}else{
+  bindOpt('oStyle','style',rerender);bindOpt('oGap','gap',rerender);
+  bindOpt('oScale','scale',()=>{document.documentElement.style.setProperty('--u',OPT.scale)});
+  seg($('oMarks'),[['1','显示'],['0','隐藏']],OPT.marks,v=>{OPT.marks=+v;document.body.classList.toggle('marks',!!OPT.marks)});
+  renderScreen('launcher');
+}
+</script>
+</body>
+</html>
